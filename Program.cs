@@ -27,6 +27,7 @@ builder.Services.Configure<JupiterOptions>(builder.Configuration.GetSection(Jupi
 builder.Services.AddHttpClient<JupiterService>();
 builder.Services.Configure<PaymentOptions>(builder.Configuration.GetSection(PaymentOptions.Section));
 builder.Services.AddScoped<PaymentQuoteService>();
+builder.Services.AddScoped<PaymentService>();
 
 var app = builder.Build();
 

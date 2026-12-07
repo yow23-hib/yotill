@@ -52,7 +52,8 @@ public sealed record PaymentQuote(
     decimal? PayerBalance,
     string? Warning,
     DateTimeOffset QuotedAt,
-    DateTimeOffset ExpiresAt);
+    DateTimeOffset ExpiresAt,
+    [property: System.Text.Json.Serialization.JsonIgnore] JupiterOrder? Order = null);
 
 /// <summary>
 /// Builds the customer's quote for one invoice and one token, and decides eligibility.
@@ -172,7 +173,7 @@ public sealed class PaymentQuoteService(
             inputMint, held.Symbol, decimals, order.InAmount.ToString(), inUi,
             invoice.UsdcAmount, expUsdc, minUsdc,
             order.PriceImpactPercent, price.PriceUsd, deviation, verdict, swapFees, order.Router,
-            held.UiAmount, solWarning, now, expires);
+            held.UiAmount, solWarning, now, expires, order);
     }
 
     public Task<bool> MerchantAtaExistsAsync(string ata, CancellationToken ct) =>

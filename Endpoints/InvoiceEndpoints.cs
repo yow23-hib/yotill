@@ -18,7 +18,7 @@ public static class InvoiceEndpoints
 
             var invoice = await invoices.GetInvoiceAsync(id, ct);
             if (invoice is null) return Results.Problem("Invoice not found.", statusCode: 404);
-            if (invoice.Status is not (InvoiceStatus.Created or InvoiceStatus.AwaitingSignature))
+            if (!PaymentService.IsPayable(invoice.Status))
                 return Results.Problem(invoice.Status switch
                 {
                     InvoiceStatus.Expired => "This payment link has expired. Ask the merchant for a new one.",
@@ -34,6 +34,45 @@ public static class InvoiceEndpoints
             catch (CoinGeckoException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode, title: "Price unavailable"); }
             catch (SolanaRpcException ex) { return Results.Problem(ex.Message, statusCode: 503, title: "Solana unavailable"); }
         });
+        // POST /api/invoices/{id}/prepare  { token, payer }
+        // Fresh quote + the exact transaction for the customer to sign. Destination and amount come from the invoice only.
+        app.MapPost("/api/invoices/{id:guid}/prepare", async (Guid id, PrepareRequest req,
+            InvoiceService invoices, PaymentService payments, CancellationToken ct) =>
+        {
+            if (!SolanaAddress.IsValid(req.Token)) return Results.Problem("Pick a token.", statusCode: 400);
+            if (!SolanaAddress.IsValid(req.Payer)) return Results.Problem("Connect your wallet first.", statusCode: 400);
+            var invoice = await invoices.GetInvoiceAsync(id, ct);
+            if (invoice is null) return Results.Problem("Invoice not found.", statusCode: 404);
+            try
+            {
+                var p = await payments.PrepareAsync(invoice, req.Token!, req.Payer!, ct);
+                return Results.Ok(new { attemptId = p.AttemptId, transaction = p.TransactionBase64, expiresAt = p.ExpiresAt, quote = p.Quote, attribution = "Data by CoinGecko API" });
+            }
+            catch (PaymentException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode); }
+            catch (CoinGeckoException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode); }
+            catch (SolanaRpcException ex) { return Results.Problem(ex.Message, statusCode: 503); }
+        });
+
+        // POST /api/invoices/{id}/submit  { attemptId, signedTransaction }
+        // Accepts only the unmodified, customer-signed transaction, then broadcasts it. Does NOT mark the invoice paid.
+        app.MapPost("/api/invoices/{id:guid}/submit", async (Guid id, SubmitRequest req,
+            InvoiceService invoices, PaymentService payments, CancellationToken ct) =>
+        {
+            if (req.AttemptId == Guid.Empty || string.IsNullOrEmpty(req.SignedTransaction) || req.SignedTransaction.Length > 4000)
+                return Results.Problem("Missing signed transaction.", statusCode: 400);
+            var invoice = await invoices.GetInvoiceAsync(id, ct);
+            if (invoice is null) return Results.Problem("Invoice not found.", statusCode: 404);
+            try
+            {
+                var r = await payments.SubmitAsync(invoice, req.AttemptId, req.SignedTransaction, ct);
+                return Results.Ok(r);
+            }
+            catch (PaymentException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode); }
+        });
+
         return app;
     }
+
+    public sealed record PrepareRequest(string? Token, string? Payer);
+    public sealed record SubmitRequest(Guid AttemptId, string? SignedTransaction);
 }

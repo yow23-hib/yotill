@@ -13,6 +13,9 @@
     <Content Remove="tests\**" />
     <None Remove="tests\**" />
     <EmbeddedResource Remove="tests\**" />
+    <!-- Build-time JS bundle sources (Node only on the dev machine; output is committed in wwwroot/js). -->
+    <Content Remove="wallet-src\**" />
+    <None Remove="wallet-src\**" />
   </ItemGroup>
 
   <ItemGroup>

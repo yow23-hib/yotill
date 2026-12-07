@@ -1,0 +1,15 @@
+{
+  "name": "yotill-wallet-bundle",
+  "private": true,
+  "description": "Builds wwwroot/js/solana.bundle.js (VersionedTransaction for Phantom signing). Build-time only; the server never runs Node.",
+  "scripts": {
+    "build": "esbuild index.js --bundle --minify --format=iife --platform=browser --target=es2020 --define:global=globalThis --outfile=../wwwroot/js/solana.bundle.js"
+  },
+  "dependencies": {
+    "@solana/web3.js": "^1.98.0",
+    "buffer": "^6.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

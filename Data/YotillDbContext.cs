@@ -6,6 +6,7 @@ public sealed class YotillDbContext(DbContextOptions<YotillDbContext> options) :
 {
     public DbSet<Merchant> Merchants => Set<Merchant>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<PaymentAttempt> PaymentAttempts => Set<PaymentAttempt>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -26,6 +27,13 @@ public sealed class YotillDbContext(DbContextOptions<YotillDbContext> options) :
             // Unique, NULLs allowed (EF adds the "IS NOT NULL" filter on SQL Server).
             e.HasIndex(i => i.TxSignature).IsUnique();
             e.HasIndex(i => new { i.MerchantId, i.CreatedAt });
+        });
+
+        b.Entity<PaymentAttempt>(e =>
+        {
+            e.Property(a => a.Status).HasConversion<string>().HasMaxLength(12);
+            e.HasOne(a => a.Invoice).WithMany().HasForeignKey(a => a.InvoiceId);
+            e.HasIndex(a => new { a.InvoiceId, a.CreatedAt });
         });
     }
 }

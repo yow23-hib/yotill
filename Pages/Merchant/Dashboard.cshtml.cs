@@ -5,13 +5,16 @@ using Yotill.Services;
 
 namespace Yotill.Pages.Merchant;
 
-public sealed class DashboardModel(InvoiceService invoices) : PageModel
+public sealed class DashboardModel(InvoiceService invoices, PaymentQuoteService quotes, ILogger<DashboardModel> log) : PageModel
 {
     public Data.Merchant Merchant { get; private set; } = null!;
     public List<Invoice> Invoices { get; private set; } = [];
     public bool JustCreated { get; private set; }
     public Guid? NewInvoiceId { get; private set; }
     public string? Error { get; private set; }
+
+    /// <summary>Whether the merchant's USDC account exists on-chain (null = couldn't check right now).</summary>
+    public bool? UsdcAccountExists { get; private set; }
 
     [BindProperty] public decimal? Amount { get; set; }
     [BindProperty] public string? Description { get; set; }
@@ -49,6 +52,12 @@ public sealed class DashboardModel(InvoiceService invoices) : PageModel
         if (m is null) return false;
         Merchant = m;
         Invoices = await invoices.ListInvoicesAsync(m, ct);
+        try
+        {
+            var ata = Solana.SolanaAddress.GetAssociatedTokenAddress(m.SettlementWallet, SolanaTokens.UsdcMint);
+            UsdcAccountExists = await quotes.MerchantAtaExistsAsync(ata, ct);
+        }
+        catch (Solana.SolanaRpcException ex) { log.LogWarning("ATA check failed: {Error}", ex.Message); }
         return true;
     }
 

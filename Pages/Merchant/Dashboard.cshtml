@@ -17,6 +17,14 @@
     <span class="small text-muted">USDC goes to <code>@Model.Merchant.SettlementWallet</code></span>
 </div>
 
+@if (Model.UsdcAccountExists == false)
+{
+    <div class="alert alert-info small">
+        Your wallet doesn't have a USDC account yet. That's fine: the first customer payment creates it automatically
+        (a one-time Solana rent of about 0.002 SOL, paid by that customer and shown in their quote).
+    </div>
+}
+
 <div class="card mb-4">
     <div class="card-body">
         <h2 class="h5">New invoice</h2>

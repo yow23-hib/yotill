@@ -101,16 +101,100 @@
         expiry.dataset.role = 'expiry';
         body.append(expiry);
 
-        const pay = el('button', 'btn btn-success w-100 mt-3', 'Pay');
+        const pay = el('button', 'btn btn-success w-100 mt-3', `Pay ${fmt(q.inAmount, q.decimals)} ${q.symbol}`);
         pay.type = 'button';
         pay.dataset.role = 'pay';
-        pay.disabled = true;
-        pay.title = 'Payment is being built in the next step.';
-        body.append(pay, el('div', 'small text-muted mt-1', 'Paying is not switched on yet (step 4).'));
-        body.append(el('div', 'small text-muted mt-2', 'Data by CoinGecko API · Route by Jupiter'));
+        pay.addEventListener('click', () => payNow(pay));
+        const status = el('div', 'small mt-2');
+        status.dataset.role = 'pay-status';
+        body.append(pay, status);
+        body.append(el('div', 'small text-muted mt-2', 'You approve the exact transaction in Phantom. Yotill never signs for you. Data by CoinGecko API · Route by Jupiter'));
         box.replaceChildren(card);
 
         root.dispatchEvent(new CustomEvent('yotill:quote-ready', { detail: { ...current, quote: q } }));
+    }
+
+    // ---- Step 4: prepare -> sign in Phantom -> submit ----
+    let paying = false;
+
+    async function payNow(button) {
+        if (paying || !quote?.eligible) return;
+        const provider = window.phantom?.solana;
+        const status = box.querySelector('[data-role=pay-status]');
+        const say = (text, cls = 'text-muted') => { status.className = `small mt-2 ${cls}`; status.textContent = text; };
+        if (!provider?.isPhantom || !window.YotillSolana) { say('Phantom is not available on this page.', 'text-danger'); return; }
+
+        paying = true;
+        clearInterval(timer);                // a quote in flight must not refresh underneath the user
+        button.disabled = true;
+        const shown = quote;
+        try {
+            say('Preparing your transaction…');
+            const prep = await postJson(`/api/invoices/${current.invoiceId}/prepare`, { token: current.token.mint, payer: current.publicKey });
+
+            // The final quote may move slightly. If the customer would pay noticeably more, show it again instead of signing.
+            if (Number(prep.quote.inAmount) > Number(shown.inAmount) * 1.01) {
+                quote = prep.quote; render(); startCountdown();
+                box.querySelector('[data-role=pay-status]').textContent = 'The price moved. Check the new amount and tap Pay again.';
+                return;
+            }
+
+            say('Approve the payment in Phantom…');
+            const tx = window.YotillSolana.fromBase64(prep.transaction);
+            let signed;
+            try {
+                signed = await provider.signTransaction(tx);
+            } catch (err) {
+                if (err?.code === 4001) { say('You cancelled in Phantom. Nothing was sent.', 'text-warning'); return; }
+                throw new Error('Phantom could not sign the transaction.');
+            }
+
+            say('Sending…');
+            const result = await postJson(`/api/invoices/${current.invoiceId}/submit`, {
+                attemptId: prep.attemptId,
+                signedTransaction: window.YotillSolana.toBase64(signed),
+            });
+            showSubmitted(result);
+        } catch (err) {
+            say(err.message || 'Something went wrong. Nothing was sent.', 'text-danger');
+        } finally {
+            paying = false;
+            if (button.isConnected && !box.querySelector('[data-role=submitted]')) {
+                button.disabled = false;
+                if (quote && Date.now() >= Date.parse(quote.expiresAt)) load();
+                else if (quote) startCountdown();
+            }
+        }
+    }
+
+    function showSubmitted(r) {
+        clearInterval(timer);
+        const card = el('div', `alert ${r.status === 'failed' ? 'alert-danger' : 'alert-info'}`);
+        card.dataset.role = 'submitted';
+        card.append(el('div', 'fw-semibold', r.message));
+        if (r.signature) {
+            const a = el('a', 'small d-block mt-1', 'View transaction on Solscan');
+            a.href = `https://solscan.io/tx/${encodeURIComponent(r.signature)}`;
+            a.target = '_blank'; a.rel = 'noopener';
+            card.append(a);
+        }
+        if (r.status !== 'failed') card.append(el('div', 'small mt-1', 'Not marked paid yet: Yotill confirms the payment on-chain first.'));
+        box.replaceChildren(card);
+        root.dispatchEvent(new CustomEvent('yotill:submitted', { detail: { invoiceId: current.invoiceId, result: r } }));
+        if (r.status === 'failed') {
+            const again = el('button', 'btn btn-outline-secondary btn-sm mt-2', 'Try again');
+            again.type = 'button';
+            again.addEventListener('click', load);
+            card.append(again);
+        }
+    }
+
+    async function postJson(url, data) {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+        let body = {};
+        try { body = await res.json(); } catch { }
+        if (!res.ok) throw new Error(body.detail || body.title || 'Request failed.');
+        return body;
     }
 
     function startCountdown() {

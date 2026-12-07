@@ -23,10 +23,14 @@
                     case InvoiceStatus.Expired:
                         <div class="alert alert-secondary">This payment link has expired. Ask the merchant for a new one.</div>
                         break;
-                    case InvoiceStatus.Failed:
-                        <div class="alert alert-danger">The last payment attempt failed. @i.FailureReason</div>
+                    case InvoiceStatus.Submitted:
+                        <div class="alert alert-info">A payment was sent and is being verified on the Solana blockchain. Don't pay again.</div>
                         break;
                     default:
+                        @if (i.Status == InvoiceStatus.Failed)
+                        {
+                            <div class="alert alert-warning small">The last attempt didn't go through, and nothing was paid. @i.FailureReason You can try again below.</div>
+                        }
                         <p class="small text-muted">Link valid until @i.ExpiresAt.ToString("dd MMM yyyy HH:mm") UTC</p>
                         <div id="pay-app" data-invoice="@i.Id">
                             <noscript><div class="alert alert-warning">Turn on JavaScript to pay with your wallet.</div></noscript>
@@ -42,8 +46,9 @@
 </div>
 
 @section Scripts {
-    @if (Model.Invoice.Status is InvoiceStatus.Created or InvoiceStatus.AwaitingSignature)
+    @if (Yotill.Services.PaymentService.IsPayable(Model.Invoice.Status))
     {
+        <script src="~/js/solana.bundle.js" asp-append-version="true"></script>
         <script src="~/js/pay-quote.js" asp-append-version="true"></script>
         <script src="~/js/pay.js" asp-append-version="true"></script>
     }

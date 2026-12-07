@@ -19,14 +19,46 @@ public sealed class FakeRpcHandler : HttpMessageHandler
     public Dictionary<string, (string Raw, int Decimals)> Tokens = new();   // mint -> balance
     public HashSet<string> ExistingAccounts = new();
     public Dictionary<string, int> MintDecimals = new();
+    public List<string> Sent = [];
+    public string? SendError;                                       // simulate a preflight rejection
+    public string? OwnerForAccounts;
+
+    private static JsonObject Account(string pubkey, string mint, string raw, int decimals) => new()
+    {
+        ["pubkey"] = pubkey,
+        ["account"] = new JsonObject { ["data"] = new JsonObject { ["parsed"] = new JsonObject { ["info"] = new JsonObject
+        {
+            ["mint"] = mint,
+            ["tokenAmount"] = new JsonObject { ["amount"] = raw, ["decimals"] = decimals },
+        } } } },
+    };
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
     {
         var body = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct))!;
         var method = body["method"]!.GetValue<string>();
         var p = body["params"]!.AsArray();
+        if (method == "sendTransaction")
+        {
+            if (SendError is not null)
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["error"] = new JsonObject { ["code"] = -32002, ["message"] = SendError } }.ToJsonString()) };
+            var b64 = p[0]!.GetValue<string>();
+            Sent.Add(b64);
+            SolanaTransaction.TryParse(b64, out var stx);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["result"] = stx.FeePayerSignature }.ToJsonString()) };
+        }
+        if (method == "getTokenAccountsByOwner" && p[1]!["mint"] is { } mintNode)
+        {
+            var mint = mintNode.GetValue<string>();
+            var owner = p[0]!.GetValue<string>();
+            var arr = Tokens.TryGetValue(mint, out var t)
+                ? new JsonArray(Account(SolanaAddress.GetAssociatedTokenAddress(owner, mint), mint, t.Raw, t.Decimals))
+                : new JsonArray();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["result"] = new JsonObject { ["value"] = arr } }.ToJsonString()) };
+        }
         JsonNode? result = method switch
         {
+            "getLatestBlockhash" => new JsonObject { ["value"] = new JsonObject { ["blockhash"] = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", ["lastValidBlockHeight"] = 100 } },
             "getBalance" => new JsonObject { ["value"] = Lamports },
             "getTokenAccountsByOwner" => new JsonObject
             {
@@ -87,14 +119,14 @@ public sealed class FakeJupiterHandler : HttpMessageHandler
 
 public class PaymentQuoteServiceTests
 {
-    private const string Payer = "4Dg89gRmz8rUrTRiBP6XzfWJWtEuAxEYAWXn64AE3xvi";
-    private const string MerchantWallet = "8Vkgsarud8mSc1gkzayGA7XhNQfq4wDJRxTWDgq8RaJD";
+    internal const string Payer = "4Dg89gRmz8rUrTRiBP6XzfWJWtEuAxEYAWXn64AE3xvi";
+    internal const string MerchantWallet = "8Vkgsarud8mSc1gkzayGA7XhNQfq4wDJRxTWDgq8RaJD";
     private const string Sol = SolanaTokens.WrappedSolMint;
     private const string Usdc = SolanaTokens.UsdcMint;
 
-    private sealed record Rig(PaymentQuoteService Svc, FakeCoinGeckoHandler Cg, FakeRpcHandler Rpc, FakeJupiterHandler Jup);
+    internal sealed record Rig(PaymentQuoteService Svc, FakeCoinGeckoHandler Cg, FakeRpcHandler Rpc, FakeJupiterHandler Jup, SolanaRpcClient RpcClient, JupiterService JupClient);
 
-    private static Rig Make(decimal cgSolPrice = 60m)
+    internal static Rig Make(decimal cgSolPrice = 60m)
     {
         var (cg, cgHandler) = Fake.CoinGecko();
         cgHandler.Routes["simple/price"] = (HttpStatusCode.OK, Fake.FiatJson(1365m, 1m));
@@ -112,10 +144,10 @@ public class PaymentQuoteServiceTests
         var liqOpts = Options.Create(new LiquidityOptions());
         var svc = new PaymentQuoteService(cg, new LiquidityChecker(cg, liqOpts), jup, new WalletService(rpc, cg, cache), rpc, cache,
             Options.Create(new PaymentOptions()), liqOpts, new FakeTimeProvider(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero)));
-        return new Rig(svc, cgHandler, rpcHandler, jupHandler);
+        return new Rig(svc, cgHandler, rpcHandler, jupHandler, rpc, jup);
     }
 
-    private static Invoice MakeInvoice(decimal usdc = 3.663004m) => new()
+    internal static Invoice MakeInvoice(decimal usdc = 3.663004m) => new()
     {
         Id = Guid.NewGuid(), MerchantId = Guid.NewGuid(), MerchantName = "Shop", Description = "x",
         SettlementWallet = MerchantWallet,

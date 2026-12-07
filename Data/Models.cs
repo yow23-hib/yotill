@@ -81,5 +81,35 @@ public sealed class Invoice
 
     [Timestamp] public byte[]? RowVersion { get; set; }
 
-    public bool IsExpired(DateTimeOffset now) => Status is InvoiceStatus.Created or InvoiceStatus.AwaitingSignature && now >= ExpiresAt;
+    public bool IsExpired(DateTimeOffset now) => Status is InvoiceStatus.Created or InvoiceStatus.AwaitingSignature or InvoiceStatus.Failed && now >= ExpiresAt;
+}
+
+public enum AttemptStatus { Pending, Submitted, Rejected, Failed }
+
+/// <summary>
+/// One transaction Yotill built for an invoice and handed to the customer to sign. The server only submits a
+/// signed transaction whose message hash matches the one stored here, so the customer can't alter it.
+/// </summary>
+public sealed class PaymentAttempt
+{
+    public Guid Id { get; set; }
+    public Guid InvoiceId { get; set; }
+    public Invoice? Invoice { get; set; }
+
+    [MaxLength(12)] public required string Kind { get; set; }        // "swap" | "direct_usdc"
+    [MaxLength(44)] public required string PayerWallet { get; set; }
+    [MaxLength(44)] public required string InputMint { get; set; }
+    [MaxLength(20)] public required string InAmountRaw { get; set; }
+    public int InputDecimals { get; set; }
+    [MaxLength(20)] public required string MinUsdcRaw { get; set; }  // guaranteed minimum to the merchant
+
+    /// <summary>SHA-256 (hex) of the exact message bytes issued.</summary>
+    [MaxLength(64)] public required string MessageHash { get; set; }
+    [MaxLength(80)] public string? JupiterRequestId { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public AttemptStatus Status { get; set; } = AttemptStatus.Pending;
+    [MaxLength(88)] public string? Signature { get; set; }
+    [MaxLength(300)] public string? Error { get; set; }
 }

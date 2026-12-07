@@ -98,5 +98,33 @@ public sealed class SolanaRpcClient
         return r?["value"];
     }
 
+    public async Task<(string Blockhash, ulong LastValidBlockHeight)> GetLatestBlockhashAsync(CancellationToken ct)
+    {
+        var r = await CallAsync("getLatestBlockhash", [new JsonObject { ["commitment"] = "confirmed" }], ct);
+        return (r!["value"]!["blockhash"]!.GetValue<string>(), r["value"]!["lastValidBlockHeight"]!.GetValue<ulong>());
+    }
+
+    /// <summary>Token accounts of <paramref name="owner"/> for one mint, with raw balances.</summary>
+    public async Task<List<(string Address, ulong Amount)>> GetTokenAccountsForMintAsync(string owner, string mint, CancellationToken ct)
+    {
+        var r = await CallAsync("getTokenAccountsByOwner",
+            [owner, new JsonObject { ["mint"] = mint }, new JsonObject { ["encoding"] = "jsonParsed", ["commitment"] = "confirmed" }], ct);
+        var list = new List<(string, ulong)>();
+        foreach (var a in r?["value"] as JsonArray ?? [])
+        {
+            var amt = a?["account"]?["data"]?["parsed"]?["info"]?["tokenAmount"]?["amount"]?.GetValue<string>();
+            if (a?["pubkey"]?.GetValue<string>() is { } pk && ulong.TryParse(amt, out var u)) list.Add((pk, u));
+        }
+        return list;
+    }
+
+    /// <summary>Broadcasts a signed transaction (with preflight simulation). Returns the signature.</summary>
+    public async Task<string> SendTransactionAsync(string signedBase64, CancellationToken ct)
+    {
+        var r = await CallAsync("sendTransaction",
+            [signedBase64, new JsonObject { ["encoding"] = "base64", ["preflightCommitment"] = "confirmed", ["maxRetries"] = 5 }], ct);
+        return r!.GetValue<string>();
+    }
+
     public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web);
 }
