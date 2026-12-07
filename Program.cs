@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using Yotill.Data;
 using Yotill.Endpoints;
 using Yotill.Services;
 
@@ -12,8 +14,20 @@ builder.Services.Configure<CoinGeckoOptions>(builder.Configuration.GetSection(Co
 builder.Services.AddHttpClient<CoinGeckoService>();
 builder.Services.Configure<LiquidityOptions>(builder.Configuration.GetSection(LiquidityOptions.Section));
 builder.Services.AddScoped<LiquidityChecker>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddDbContext<YotillDbContext>(o =>
+    o.UseSqlServer(builder.Configuration.GetConnectionString("Yotill")
+        ?? throw new InvalidOperationException("ConnectionStrings:Yotill is not configured.")));
+builder.Services.AddScoped<InvoiceService>();
 
 var app = builder.Build();
+
+// Apply EF Core migrations on startup (works on SmarterASP.NET where the app user owns the database).
+if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
+{
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<YotillDbContext>().Database.Migrate();
+}
 
 if (!app.Environment.IsDevelopment())
 {

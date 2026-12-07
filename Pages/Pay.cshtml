@@ -1,0 +1,40 @@
+@page "/pay/{id:guid}"
+@model Yotill.Pages.PayModel
+@using Yotill.Data
+@{
+    ViewData["Title"] = $"Pay {Model.Invoice.MerchantName}";
+    var i = Model.Invoice;
+}
+<div class="row justify-content-center">
+    <div class="col-md-7 col-lg-5">
+        <div class="card">
+            <div class="card-body">
+                <p class="text-muted mb-1">Pay</p>
+                <h1 class="h4">@i.MerchantName</h1>
+                <p class="mb-3">@i.Description</p>
+                <p class="display-6 mb-0">₦@i.NgnAmount.ToString("N2")</p>
+                <p class="text-muted">= @i.UsdcAmount.ToString("0.00####") USDC to the merchant</p>
+
+                @switch (i.Status)
+                {
+                    case InvoiceStatus.Confirmed:
+                        <div class="alert alert-success">Paid. Verified on the Solana blockchain.</div>
+                        break;
+                    case InvoiceStatus.Expired:
+                        <div class="alert alert-secondary">This payment link has expired. Ask the merchant for a new one.</div>
+                        break;
+                    case InvoiceStatus.Failed:
+                        <div class="alert alert-danger">The last payment attempt failed. @i.FailureReason</div>
+                        break;
+                    default:
+                        <p class="small text-muted">Link valid until @i.ExpiresAt.ToString("dd MMM yyyy HH:mm") UTC</p>
+                        <div id="pay-app" data-invoice="@i.Id"></div>
+                        break;
+                }
+                <p class="small text-muted mt-3 mb-0">
+                    Rate locked at ₦@i.RateNgnPerUsdc.ToString("N2") per USDC · Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a>
+                </p>
+            </div>
+        </div>
+    </div>
+</div>

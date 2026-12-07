@@ -1,0 +1,29 @@
+@page "/merchant"
+@model Yotill.Pages.Merchant.StartModel
+@{
+    ViewData["Title"] = "Start selling";
+}
+<div class="row justify-content-center">
+    <div class="col-md-7 col-lg-6">
+        <h1 class="h3 mb-3">Accept crypto, priced in Naira</h1>
+        <p class="text-muted">Tell us where to send your USDC. You'll get a private dashboard link to create invoices. There's no password, so keep that link safe.</p>
+
+        @if (Model.Error is not null)
+        {
+            <div class="alert alert-danger" role="alert">@Model.Error</div>
+        }
+
+        <form method="post" class="vstack gap-3">
+            <div>
+                <label class="form-label" asp-for="BusinessName">Business name</label>
+                <input class="form-control" asp-for="BusinessName" maxlength="80" required autocomplete="organization" />
+            </div>
+            <div>
+                <label class="form-label" asp-for="Wallet">Your Solana wallet address (receives USDC)</label>
+                <input class="form-control font-monospace" asp-for="Wallet" maxlength="44" required autocomplete="off" spellcheck="false" />
+                <div class="form-text">Paste your wallet address from Phantom or another Solana wallet, not a token account.</div>
+            </div>
+            <button class="btn btn-primary" type="submit">Create my dashboard</button>
+        </form>
+    </div>
+</div>
