@@ -1,0 +1,91 @@
+@page
+@{
+    ViewData["Title"] = "Quote test";
+}
+<h1 class="h3">Quote test</h1>
+<p class="text-muted">Developer page for <code>/api/quote</code>. Enter a Naira price and a Solana token. The quote refreshes every 10 seconds.</p>
+
+<form id="quote-form" class="row g-2 align-items-end mb-3">
+    <div class="col-sm-3">
+        <label class="form-label" for="ngn">Price (₦)</label>
+        <input class="form-control" id="ngn" type="number" min="1" step="any" value="5000" required />
+    </div>
+    <div class="col-sm-3">
+        <label class="form-label" for="preset">Token</label>
+        <select class="form-select" id="preset">
+            <option value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</option>
+            <option value="So11111111111111111111111111111111111111112">SOL (wrapped)</option>
+            <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP</option>
+            <option value="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</option>
+            <option value="">Other (paste address)</option>
+        </select>
+    </div>
+    <div class="col-sm-4">
+        <label class="form-label" for="token">Token address</label>
+        <input class="form-control font-monospace" id="token" value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" required />
+    </div>
+    <div class="col-sm-2">
+        <button class="btn btn-primary w-100" type="submit">Get quote</button>
+    </div>
+</form>
+
+<div id="result" class="card d-none">
+    <div class="card-body">
+        <p class="fs-4 mb-1">Pay <strong id="r-amount"></strong> <span class="text-muted">of the selected token</span></p>
+        <p class="mb-1">= <span id="r-usd"></span> USD · merchant receives <span id="r-usdc"></span> USDC</p>
+        <p class="small text-muted mb-1">Token price $<span id="r-price"></span> · ₦<span id="r-rate"></span> per USD · liquidity $<span id="r-reserve"></span></p>
+        <p class="small text-muted mb-0">Updated <span id="r-time"></span> · next refresh in <span id="r-countdown"></span>s</p>
+    </div>
+</div>
+<div id="error" class="alert alert-warning d-none" role="alert"></div>
+
+<p class="small text-muted mt-3">Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a></p>
+
+<details class="mt-3"><summary>curl example</summary>
+<pre class="small"><code>curl "https://localhost:7092/api/quote?ngn=5000&amp;token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"</code></pre>
+</details>
+
+@section Scripts {
+<script>
+(() => {
+    const $ = id => document.getElementById(id);
+    const fmt = (n, d) => Number(n).toLocaleString('en-NG', { maximumFractionDigits: d });
+    let timer = null, countdown = 0;
+
+    $('preset').addEventListener('change', e => { $('token').value = e.target.value; if (e.target.value) load(); else $('token').focus(); });
+    $('quote-form').addEventListener('submit', e => { e.preventDefault(); load(); });
+
+    async function load() {
+        clearInterval(timer);
+        const url = `/api/quote?ngn=${encodeURIComponent($('ngn').value)}&token=${encodeURIComponent($('token').value.trim())}`;
+        try {
+            const res = await fetch(url);
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.detail || body.title || 'Could not get a quote.');
+            $('error').classList.add('d-none');
+            $('r-amount').textContent = fmt(body.tokenAmount, 9);
+            $('r-usd').textContent = fmt(body.usdValue, 2);
+            $('r-usdc').textContent = fmt(body.usdcAmount, 6);
+            $('r-price').textContent = fmt(body.token.priceUsd, 10);
+            $('r-rate').textContent = fmt(body.rates.ngnPerUsd, 2);
+            $('r-reserve').textContent = body.token.totalReserveUsd == null ? 'n/a' : fmt(body.token.totalReserveUsd, 0);
+            $('r-time').textContent = new Date(body.timestamp).toLocaleTimeString();
+            $('result').classList.remove('d-none');
+            countdown = body.refreshAfterSeconds || 10;
+        } catch (err) {
+            $('result').classList.add('d-none');
+            $('error').textContent = err.message;
+            $('error').classList.remove('d-none');
+            countdown = 10;
+        }
+        $('r-countdown').textContent = countdown;
+        timer = setInterval(() => {
+            countdown--;
+            $('r-countdown').textContent = countdown;
+            if (countdown <= 0) load();
+        }, 1000);
+    }
+    load();
+})();
+</script>
+}

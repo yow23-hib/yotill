@@ -1,3 +1,6 @@
+using Yotill.Endpoints;
+using Yotill.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Server-only secrets file (never committed). Holds CoinGecko:ApiKey etc. on the host.
@@ -5,6 +8,8 @@ builder.Configuration.AddJsonFile("appsettings.Secrets.json", optional: true, re
 
 builder.Services.AddRazorPages();
 builder.Services.AddMemoryCache();
+builder.Services.Configure<CoinGeckoOptions>(builder.Configuration.GetSection(CoinGeckoOptions.Section));
+builder.Services.AddHttpClient<CoinGeckoService>();
 
 var app = builder.Build();
 
@@ -27,6 +32,7 @@ app.MapGet("/api/health", () => Results.Ok(new
     utc = DateTime.UtcNow
 }));
 
+app.MapQuoteEndpoints();
 app.MapRazorPages();
 
 app.Run();
