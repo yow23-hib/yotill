@@ -1,4 +1,6 @@
-# Pay With Any Token: notes for Claude
+# Yotill: notes for Claude
+
+App name: **Yotill** (use it for project name, page titles, README, demo). Same plan as before.
 
 Hackathon: Long Tail, Consumer Apps track. Submissions close 15 Dec 2026 23:59 UTC; target 14 Dec. New work only (from 1 Dec).
 

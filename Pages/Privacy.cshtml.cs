@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
-namespace PayWithAnyToken.Pages;
+namespace Yotill.Pages;
 
 public class PrivacyModel : PageModel
 {
