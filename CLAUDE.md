@@ -18,8 +18,8 @@ Hackathon: Long Tail, Consumer Apps track. Submissions close 15 Dec 2026 23:59 U
 
 ## Endpoints (planned)
 - `/api/health` (done): deploy smoke test.
-- `/api/quote`: NGN price + token mint -> token amount. Cache with IMemoryCache; client refreshes ~10s.
-- `/api/liquidity-check`: top pools for token; block if too thin for payment size.
+- `/api/quote` (done): NGN -> USDC (via usd-coin price in ngn) -> token amount; includes `canPay` + liquidity verdict. USDC pays 1:1, no swap. 10s IMemoryCache; test page `/Quote`.
+- `/api/liquidity-check` (done): CoinGecko top pools by token. Only pools paired with SOL/USDC/USDT, ≥20 trades/24h; counted reserve capped at 50× 24h volume (fake "MONERO / SOL" pools reported $1.9B with ~150 trades). Block if deepest effective reserve < $10k, 24h volume < $1k, or est. impact (2×payment/reserve) > 2%. Thresholds in `Liquidity` config.
 - `/api/merchant-link`: merchant sets NGN price + wallet -> pay link (QR optional).
 - Show "Data by CoinGecko API" on every screen with CoinGecko data.
 - Confirm CoinGecko endpoint names from live docs (coingecko skill / coingecko-docs MCP), not memory.

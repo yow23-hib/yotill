@@ -34,6 +34,7 @@
         <p class="fs-4 mb-1">Pay <strong id="r-amount"></strong> <span class="text-muted">of the selected token</span></p>
         <p class="mb-1">= <span id="r-usd"></span> USD · merchant receives <span id="r-usdc"></span> USDC</p>
         <p class="small text-muted mb-1">Token price $<span id="r-price"></span> · ₦<span id="r-rate"></span> per USD · liquidity $<span id="r-reserve"></span></p>
+        <div id="r-liq" class="alert py-2 my-2"></div>
         <p class="small text-muted mb-0">Updated <span id="r-time"></span> · next refresh in <span id="r-countdown"></span>s</p>
     </div>
 </div>
@@ -69,6 +70,11 @@
             $('r-price').textContent = fmt(body.token.priceUsd, 10);
             $('r-rate').textContent = fmt(body.rates.ngnPerUsd, 2);
             $('r-reserve').textContent = body.token.totalReserveUsd == null ? 'n/a' : fmt(body.token.totalReserveUsd, 0);
+            const liq = body.liquidity;
+            $('r-liq').className = 'alert py-2 my-2 ' + (body.canPay ? 'alert-success' : 'alert-danger');
+            $('r-liq').textContent = liq.message + (liq.deepestPool
+                ? ` (deepest pool ${liq.deepestPool.name}: $${fmt(liq.deepestPool.reserveUsd, 0)} liquidity, est. price impact ${fmt(liq.estimatedPriceImpactPercent, 3)}%)`
+                : '');
             $('r-time').textContent = new Date(body.timestamp).toLocaleTimeString();
             $('result').classList.remove('d-none');
             countdown = body.refreshAfterSeconds || 10;

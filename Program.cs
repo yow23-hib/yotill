@@ -10,6 +10,8 @@ builder.Services.AddRazorPages();
 builder.Services.AddMemoryCache();
 builder.Services.Configure<CoinGeckoOptions>(builder.Configuration.GetSection(CoinGeckoOptions.Section));
 builder.Services.AddHttpClient<CoinGeckoService>();
+builder.Services.Configure<LiquidityOptions>(builder.Configuration.GetSection(LiquidityOptions.Section));
+builder.Services.AddScoped<LiquidityChecker>();
 
 var app = builder.Build();
 

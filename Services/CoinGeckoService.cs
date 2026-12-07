@@ -75,6 +75,39 @@ public sealed class CoinGeckoService
             return new TokenPrice(address, price.Value, FindByAddress(attrs, "total_reserve_in_usd", address));
         });
 
+    /// <summary>Top pools for a Solana token (CoinGecko onchain "top pools by token address"), page 1.</summary>
+    public Task<IReadOnlyList<PoolSummary>> GetSolanaTokenPoolsAsync(string address, CancellationToken ct) =>
+        _cache.GetOrCreateAsync($"cg:pools:{address}", async entry =>
+        {
+            entry.AbsoluteExpirationRelativeToNow = CacheFor;
+            using var doc = await GetJsonAsync(
+                $"onchain/networks/{Network}/tokens/{Uri.EscapeDataString(address)}/pools", ct);
+            var list = new List<PoolSummary>();
+            if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var pool in data.EnumerateArray())
+                {
+                    if (!pool.TryGetProperty("attributes", out var a)) continue;
+                    decimal? vol = a.TryGetProperty("volume_usd", out var v) && v.ValueKind == JsonValueKind.Object
+                        ? ReadDecimal(v, "h24") : null;
+                    pool.TryGetProperty("relationships", out var rel);
+                    var trades = 0;
+                    if (a.TryGetProperty("transactions", out var tx) && tx.TryGetProperty("h24", out var tx24))
+                        trades = ReadInt(tx24, "buys") + ReadInt(tx24, "sells");
+                    list.Add(new PoolSummary(
+                        a.TryGetProperty("address", out var addr) ? addr.GetString() ?? "" : "",
+                        a.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+                        RelationshipId(rel, "dex"),
+                        StripNetwork(RelationshipId(rel, "base_token")),
+                        StripNetwork(RelationshipId(rel, "quote_token")),
+                        ReadDecimal(a, "reserve_in_usd") ?? 0m,
+                        vol ?? 0m,
+                        trades));
+                }
+            }
+            return (IReadOnlyList<PoolSummary>)list;
+        })!;
+
     private async Task<JsonDocument> GetJsonAsync(string pathAndQuery, CancellationToken ct)
     {
         if (!IsConfigured)
@@ -131,6 +164,18 @@ public sealed class CoinGeckoService
         JsonValueKind.String when double.TryParse(v.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var f) => (decimal)f,
         _ => null,
     };
+
+    private static string? RelationshipId(JsonElement rel, string name) =>
+        rel.ValueKind == JsonValueKind.Object && rel.TryGetProperty(name, out var r)
+        && r.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.Object
+        && d.TryGetProperty("id", out var id) ? id.GetString() : null;
+
+    // Onchain ids look like "solana_<mint>".
+    private static string? StripNetwork(string? id) =>
+        id is not null && id.StartsWith(Network + "_", StringComparison.Ordinal) ? id[(Network.Length + 1)..] : id;
+
+    private static int ReadInt(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : 0;
 
     private static string StripQuery(string p) => p.Split('?')[0];
 }
