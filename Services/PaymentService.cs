@@ -60,6 +60,7 @@ public sealed class PaymentService(
             Kind = quote.Kind,
             PayerWallet = payer,
             InputMint = inputMint,
+            InputSymbol = Trunc(quote.Symbol, 20),
             InAmountRaw = quote.InAmountRaw,
             InputDecimals = quote.Decimals,
             MinUsdcRaw = PaymentQuoteService.ToRaw(quote.MinUsdc, 6).ToString(),
@@ -103,6 +104,7 @@ public sealed class PaymentService(
         invoice.SubmittedAt = now;
         invoice.PayerWallet = attempt.PayerWallet;
         invoice.PaidTokenMint = attempt.InputMint;
+        invoice.PaidTokenSymbol = attempt.InputSymbol;
         invoice.PaidTokenAmount = WalletService.ToUi(System.Numerics.BigInteger.Parse(attempt.InAmountRaw), attempt.InputDecimals);
         invoice.TxSignature = knownSignature;
         invoice.FailureReason = null;
@@ -205,5 +207,6 @@ public sealed class PaymentService(
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrEmpty(s) ? null : s;
+    private static string? Trunc(string? s, int n) => s is null ? null : s.Length <= n ? s : s[..n];
     private static string Truncate(string s) => s.Length <= 300 ? s : s[..300];
 }

@@ -70,6 +70,7 @@ public sealed class Invoice
 
     [MaxLength(44)] public string? PayerWallet { get; set; }
     [MaxLength(44)] public string? PaidTokenMint { get; set; }
+    [MaxLength(20)] public string? PaidTokenSymbol { get; set; }
     public decimal? PaidTokenAmount { get; set; }
 
     /// <summary>USDC actually received by the settlement account, as measured on-chain.</summary>
@@ -99,6 +100,7 @@ public sealed class PaymentAttempt
     [MaxLength(12)] public required string Kind { get; set; }        // "swap" | "direct_usdc"
     [MaxLength(44)] public required string PayerWallet { get; set; }
     [MaxLength(44)] public required string InputMint { get; set; }
+    [MaxLength(20)] public string? InputSymbol { get; set; }
     [MaxLength(20)] public required string InAmountRaw { get; set; }
     public int InputDecimals { get; set; }
     [MaxLength(20)] public required string MinUsdcRaw { get; set; }  // guaranteed minimum to the merchant

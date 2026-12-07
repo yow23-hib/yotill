@@ -66,6 +66,10 @@ namespace Yotill.Migrations
                         .HasMaxLength(44)
                         .HasColumnType("nvarchar(44)");
 
+                    b.Property<string>("PaidTokenSymbol")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
                     b.Property<string>("PayerWallet")
                         .HasMaxLength(44)
                         .HasColumnType("nvarchar(44)");
@@ -185,6 +189,10 @@ namespace Yotill.Migrations
                         .IsRequired()
                         .HasMaxLength(44)
                         .HasColumnType("nvarchar(44)");
+
+                    b.Property<string>("InputSymbol")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<Guid>("InvoiceId")
                         .HasColumnType("uniqueidentifier");

@@ -18,7 +18,11 @@
                 @switch (i.Status)
                 {
                     case InvoiceStatus.Confirmed:
-                        <div class="alert alert-success">Paid. Verified on the Solana blockchain.</div>
+                        <div class="alert alert-success">
+                            <div class="fw-semibold">Paid. Verified on the Solana blockchain.</div>
+                            <div class="small">Merchant received @(i.UsdcReceived?.ToString("0.00####")) USDC@(i.ConfirmedAt is null ? "" : $" on {i.ConfirmedAt:dd MMM yyyy HH:mm} UTC").</div>
+                            <a class="small" href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener">View transaction on Solscan</a>
+                        </div>
                         break;
                     case InvoiceStatus.Expired:
                         <div class="alert alert-secondary">This payment link has expired. Ask the merchant for a new one.</div>

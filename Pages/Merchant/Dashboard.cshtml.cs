@@ -61,5 +61,26 @@ public sealed class DashboardModel(InvoiceService invoices, PaymentQuoteService 
         return true;
     }
 
+    public int PaidCount => Invoices.Count(i => i.Status == InvoiceStatus.Confirmed);
+    public decimal UsdcReceivedTotal => Invoices.Where(i => i.Status == InvoiceStatus.Confirmed).Sum(i => i.UsdcReceived ?? 0m);
+    public decimal NgnPaidTotal => Invoices.Where(i => i.Status == InvoiceStatus.Confirmed).Sum(i => i.NgnAmount);
+    public int OpenCount => Invoices.Count(i => PaymentService.IsPayable(i.Status));
+
+    /// <summary>Invoices whose status can still change on its own (the page polls these).</summary>
+    public IEnumerable<Invoice> Live => Invoices.Where(i => i.Status is InvoiceStatus.AwaitingSignature or InvoiceStatus.Submitted);
+
+    public static (string Label, string Css) StatusView(InvoiceStatus s) => s switch
+    {
+        InvoiceStatus.Created => ("Awaiting payment", "text-bg-light border"),
+        InvoiceStatus.AwaitingSignature => ("Customer paying", "text-bg-warning"),
+        InvoiceStatus.Submitted => ("Verifying on-chain", "text-bg-info"),
+        InvoiceStatus.Confirmed => ("Paid", "text-bg-success"),
+        InvoiceStatus.Failed => ("Attempt failed, still open", "text-bg-danger"),
+        InvoiceStatus.Expired => ("Expired", "text-bg-secondary"),
+        _ => (s.ToString(), "text-bg-light"),
+    };
+
+    public static string Short(string? a) => a is null || a.Length < 12 ? a ?? "" : $"{a[..4]}…{a[^4..]}";
+
     public string PayLink(Invoice i) => $"{Request.Scheme}://{Request.Host}/pay/{i.Id}";
 }
