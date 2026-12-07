@@ -178,15 +178,16 @@
             a.target = '_blank'; a.rel = 'noopener';
             card.append(a);
         }
-        if (r.status !== 'failed') card.append(el('div', 'small mt-1', 'Not marked paid yet: Yotill confirms the payment on-chain first.'));
         box.replaceChildren(card);
         root.dispatchEvent(new CustomEvent('yotill:submitted', { detail: { invoiceId: current.invoiceId, result: r } }));
-        if (r.status === 'failed') {
+        const addRetry = target => {
             const again = el('button', 'btn btn-outline-secondary btn-sm mt-2', 'Try again');
             again.type = 'button';
             again.addEventListener('click', load);
-            card.append(again);
-        }
+            target.append(again);
+        };
+        if (r.status === 'failed') addRetry(card);
+        else if (window.YotillPollStatus) window.YotillPollStatus(current.invoiceId, card, addRetry);
     }
 
     async function postJson(url, data) {

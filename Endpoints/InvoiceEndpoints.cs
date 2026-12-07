@@ -70,6 +70,25 @@ public static class InvoiceEndpoints
             catch (PaymentException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode); }
         });
 
+        // GET /api/invoices/{id}/status : verifies on-chain if a payment was submitted, then reports.
+        app.MapGet("/api/invoices/{id:guid}/status", async (Guid id, InvoiceService invoices, PaymentVerifier verifier, CancellationToken ct) =>
+        {
+            var invoice = await invoices.GetInvoiceAsync(id, ct);
+            if (invoice is null) return Results.Problem("Invoice not found.", statusCode: 404);
+            string? detail = null;
+            if (invoice.Status == InvoiceStatus.Submitted)
+                detail = (await verifier.VerifyAsync(invoice, ct)).Detail;
+            return Results.Ok(new
+            {
+                status = invoice.Status.ToString(),
+                detail = detail ?? invoice.FailureReason,
+                signature = invoice.TxSignature,
+                usdcReceived = invoice.UsdcReceived,
+                usdcRequired = invoice.UsdcAmount,
+                confirmedAt = invoice.ConfirmedAt,
+            });
+        });
+
         return app;
     }
 

@@ -24,7 +24,7 @@
                         <div class="alert alert-secondary">This payment link has expired. Ask the merchant for a new one.</div>
                         break;
                     case InvoiceStatus.Submitted:
-                        <div class="alert alert-info">A payment was sent and is being verified on the Solana blockchain. Don't pay again.</div>
+                        <div class="alert alert-info" data-poll-invoice="@i.Id"><div class="fw-semibold">A payment was sent and is being verified on the Solana blockchain. Don't pay again.</div></div>
                         break;
                     default:
                         @if (i.Status == InvoiceStatus.Failed)
@@ -46,6 +46,10 @@
 </div>
 
 @section Scripts {
+    @if (Model.Invoice.Status == InvoiceStatus.Submitted || Yotill.Services.PaymentService.IsPayable(Model.Invoice.Status))
+    {
+        <script src="~/js/pay-status.js" asp-append-version="true"></script>
+    }
     @if (Yotill.Services.PaymentService.IsPayable(Model.Invoice.Status))
     {
         <script src="~/js/solana.bundle.js" asp-append-version="true"></script>

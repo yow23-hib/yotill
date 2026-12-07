@@ -198,6 +198,9 @@ namespace Yotill.Migrations
                         .HasMaxLength(12)
                         .HasColumnType("nvarchar(12)");
 
+                    b.Property<decimal?>("LastValidBlockHeight")
+                        .HasColumnType("decimal(20,0)");
+
                     b.Property<string>("MessageHash")
                         .IsRequired()
                         .HasMaxLength(64)

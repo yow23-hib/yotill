@@ -20,6 +20,9 @@ public sealed class FakeRpcHandler : HttpMessageHandler
     public HashSet<string> ExistingAccounts = new();
     public Dictionary<string, int> MintDecimals = new();
     public List<string> Sent = [];
+    public Dictionary<string, JsonNode> Transactions = new();        // signature -> getTransaction result
+    public List<string> AddressSignatures = [];
+    public ulong BlockHeight = 50;
     public string? SendError;                                       // simulate a preflight rejection
     public string? OwnerForAccounts;
 
@@ -80,6 +83,9 @@ public sealed class FakeRpcHandler : HttpMessageHandler
                     ? new JsonObject { ["data"] = new JsonObject { ["parsed"] = new JsonObject { ["info"] = new JsonObject { ["decimals"] = d } } } }
                     : ExistingAccounts.Contains(p[0]!.GetValue<string>()) ? new JsonObject { ["lamports"] = 1 } : null,
             },
+            "getTransaction" => Transactions.TryGetValue(p[0]!.GetValue<string>(), out var t) ? t.DeepClone() : null,
+            "getSignaturesForAddress" => new JsonArray(AddressSignatures.Select(x => (JsonNode)new JsonObject { ["signature"] = x }).ToArray()),
+            "getBlockHeight" => BlockHeight,
             _ => throw new InvalidOperationException(method),
         };
         return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = 1, ["result"] = result }.ToJsonString()) };

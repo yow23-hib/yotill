@@ -107,6 +107,9 @@ public sealed class PaymentAttempt
     [MaxLength(64)] public required string MessageHash { get; set; }
     [MaxLength(80)] public string? JupiterRequestId { get; set; }
 
+    /// <summary>After this block height the transaction's blockhash has expired and it can never land.</summary>
+    public ulong? LastValidBlockHeight { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public AttemptStatus Status { get; set; } = AttemptStatus.Pending;

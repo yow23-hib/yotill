@@ -126,5 +126,24 @@ public sealed class SolanaRpcClient
         return r!.GetValue<string>();
     }
 
+    /// <summary>Full transaction (base64 wire bytes + meta) at "confirmed", or null if the node doesn't have it (yet).</summary>
+    public Task<JsonNode?> GetTransactionAsync(string signature, CancellationToken ct) =>
+        CallAsync("getTransaction",
+            [signature, new JsonObject { ["encoding"] = "base64", ["commitment"] = "confirmed", ["maxSupportedTransactionVersion"] = 0 }], ct);
+
+    /// <summary>Recent signatures touching an address (newest first).</summary>
+    public async Task<List<(string Signature, long? BlockTime)>> GetSignaturesForAddressAsync(string address, int limit, CancellationToken ct)
+    {
+        var r = await CallAsync("getSignaturesForAddress", [address, new JsonObject { ["limit"] = limit, ["commitment"] = "confirmed" }], ct);
+        var list = new List<(string, long?)>();
+        foreach (var x in r as JsonArray ?? [])
+            if (x?["signature"]?.GetValue<string>() is { } sig)
+                list.Add((sig, x["blockTime"] is JsonValue v && v.TryGetValue<long>(out var t) ? t : null));
+        return list;
+    }
+
+    public async Task<ulong> GetBlockHeightAsync(CancellationToken ct) =>
+        (await CallAsync("getBlockHeight", [new JsonObject { ["commitment"] = "confirmed" }], ct))!.GetValue<ulong>();
+
     public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web);
 }

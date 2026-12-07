@@ -28,6 +28,8 @@ builder.Services.AddHttpClient<JupiterService>();
 builder.Services.Configure<PaymentOptions>(builder.Configuration.GetSection(PaymentOptions.Section));
 builder.Services.AddScoped<PaymentQuoteService>();
 builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<PaymentVerifier>();
+builder.Services.AddHostedService<VerificationWorker>();
 
 var app = builder.Build();
 

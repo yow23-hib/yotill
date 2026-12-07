@@ -34,9 +34,10 @@ public sealed class PaymentService(
 
         string txBase64, messageHash;
         string? requestId = null;
+        ulong? lastValid;
         if (quote.Kind == "direct_usdc")
         {
-            (txBase64, messageHash) = await BuildDirectUsdcAsync(invoice, payer, ulong.Parse(quote.InAmountRaw), ct);
+            (txBase64, messageHash, lastValid) = await BuildDirectUsdcAsync(invoice, payer, ulong.Parse(quote.InAmountRaw), ct);
         }
         else
         {
@@ -48,6 +49,7 @@ public sealed class PaymentService(
             txBase64 = order.TransactionBase64;
             messageHash = jtx.MessageHashHex;
             requestId = order.RequestId;
+            lastValid = ulong.TryParse(order.LastValidBlockHeight, out var h) ? h : null;
         }
 
         var now = clock.GetUtcNow();
@@ -63,6 +65,7 @@ public sealed class PaymentService(
             MinUsdcRaw = PaymentQuoteService.ToRaw(quote.MinUsdc, 6).ToString(),
             MessageHash = messageHash,
             JupiterRequestId = requestId,
+            LastValidBlockHeight = lastValid,
             CreatedAt = now,
             ExpiresAt = now + AttemptLifetime,
         };
@@ -172,7 +175,7 @@ public sealed class PaymentService(
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task<(string TxBase64, string MessageHash)> BuildDirectUsdcAsync(Invoice invoice, string payer, ulong amount, CancellationToken ct)
+    private async Task<(string TxBase64, string MessageHash, ulong LastValid)> BuildDirectUsdcAsync(Invoice invoice, string payer, ulong amount, CancellationToken ct)
     {
         // Pay from the payer's own USDC account that can cover the amount (prefer the associated one).
         var accounts = await rpc.GetTokenAccountsForMintAsync(payer, SolanaTokens.UsdcMint, ct);
@@ -180,7 +183,7 @@ public sealed class PaymentService(
         var source = accounts.Where(a => a.Amount >= amount).OrderByDescending(a => a.Address == payerAta).Select(a => a.Address).FirstOrDefault()
             ?? throw new PaymentException("No single USDC account in your wallet holds enough for this invoice.", 422);
 
-        var (blockhash, _) = await rpc.GetLatestBlockhashAsync(ct);
+        var (blockhash, lastValidHeight) = await rpc.GetLatestBlockhashAsync(ct);
         var ixs = new List<Instruction>
         {
             LegacyTransactionBuilder.SetComputeUnitLimit(60_000),
@@ -190,7 +193,7 @@ public sealed class PaymentService(
             LegacyTransactionBuilder.Memo($"Yotill invoice {invoice.Id:N}", payer),
         };
         var (tx, message) = LegacyTransactionBuilder.Build(payer, blockhash, ixs);
-        return (Convert.ToBase64String(tx), SolanaTransaction.MessageHash(message));
+        return (Convert.ToBase64String(tx), SolanaTransaction.MessageHash(message), lastValidHeight);
     }
 
     private static void EnsurePayable(Invoice invoice)
