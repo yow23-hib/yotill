@@ -36,6 +36,15 @@ public class SolanaAddressTests
     [InlineData(null, false)]
     public void IsValid(string? address, bool expected) => Assert.Equal(expected, SolanaAddress.IsValid(address));
 
+    [Theory] // every hard-coded address must decode to 32 bytes (catches typos in program ids and mints)
+    [InlineData(SolanaAddress.TokenProgram)]
+    [InlineData(SolanaAddress.AssociatedTokenProgram)]
+    [InlineData(WalletService.Token2022Program)]
+    [InlineData(SolanaTokens.UsdcMint)]
+    [InlineData(SolanaTokens.UsdtMint)]
+    [InlineData(SolanaTokens.WrappedSolMint)]
+    public void Hardcoded_addresses_are_valid(string address) => Assert.True(SolanaAddress.IsValid(address));
+
     [Theory] // keypair-generated addresses (program ids, USDC mint) are on the ed25519 curve
     [InlineData(SolanaAddress.TokenProgram)]
     [InlineData(SolanaAddress.AssociatedTokenProgram)]

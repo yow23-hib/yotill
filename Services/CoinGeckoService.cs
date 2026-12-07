@@ -13,6 +13,9 @@ public sealed class CoinGeckoException(string message, int statusCode = 502) : E
 /// <summary>USDC price in NGN and USD, from /simple/price.</summary>
 public sealed record FiatRate(decimal UsdcInNgn, decimal UsdcInUsd, DateTimeOffset? LastUpdated);
 
+/// <summary>Token metadata + price from CoinGecko onchain "tokens data by addresses".</summary>
+public sealed record TokenInfo(string Address, string Symbol, string Name, string? ImageUrl, int? Decimals, decimal? PriceUsd);
+
 /// <summary>Onchain token price on Solana, from /onchain/simple/networks/solana/token_price.</summary>
 public sealed record TokenPrice(string Address, decimal PriceUsd, decimal? TotalReserveUsd);
 
@@ -74,6 +77,47 @@ public sealed class CoinGeckoService
             if (price is null or <= 0) return null;
             return new TokenPrice(address, price.Value, FindByAddress(attrs, "total_reserve_in_usd", address));
         });
+
+    /// <summary>
+    /// Symbol, name, image and USD price for many Solana tokens (CoinGecko onchain
+    /// /networks/solana/tokens/multi, up to 50 addresses per call on paid plans). Unknown tokens are omitted.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, TokenInfo>> GetSolanaTokensAsync(IEnumerable<string> addresses, CancellationToken ct)
+    {
+        var result = new Dictionary<string, TokenInfo>(StringComparer.Ordinal);
+        var missing = new List<string>();
+        foreach (var a in addresses.Distinct(StringComparer.Ordinal))
+        {
+            if (_cache.TryGetValue($"cg:token:{a}", out TokenInfo? hit) && hit is not null) result[a] = hit;
+            else missing.Add(a);
+        }
+        foreach (var batch in missing.Chunk(50))
+        {
+            JsonDocument doc;
+            try { doc = await GetJsonAsync($"onchain/networks/{Network}/tokens/multi/{string.Join(',', batch)}", ct); }
+            catch (CoinGeckoException ex) when (ex.StatusCode == 404) { continue; } // none of the batch is known
+            using var _ = doc;
+            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) continue;
+            foreach (var t in data.EnumerateArray())
+            {
+                if (!t.TryGetProperty("attributes", out var a)) continue;
+                var addr = a.TryGetProperty("address", out var ad) ? ad.GetString() : null;
+                if (addr is null) continue;
+                var info = new TokenInfo(
+                    addr,
+                    a.TryGetProperty("symbol", out var sy) ? sy.GetString() ?? "" : "",
+                    a.TryGetProperty("name", out var nm) ? nm.GetString() ?? "" : "",
+                    a.TryGetProperty("image_url", out var im) && im.ValueKind == JsonValueKind.String && im.GetString() is { } u && u.StartsWith("https://") ? u : null,
+                    a.TryGetProperty("decimals", out var de) && de.ValueKind == JsonValueKind.Number ? de.GetInt32() : null,
+                    ReadDecimal(a, "price_usd"));
+                // Match the caller's spelling of the address.
+                var key = batch.FirstOrDefault(b => string.Equals(b, addr, StringComparison.OrdinalIgnoreCase)) ?? addr;
+                _cache.Set($"cg:token:{key}", info, CacheFor);
+                result[key] = info;
+            }
+        }
+        return result;
+    }
 
     /// <summary>Top pools for a Solana token (CoinGecko onchain "top pools by token address"), page 1.</summary>
     public Task<IReadOnlyList<PoolSummary>> GetSolanaTokenPoolsAsync(string address, CancellationToken ct) =>

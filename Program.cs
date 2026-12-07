@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Yotill.Data;
 using Yotill.Endpoints;
 using Yotill.Services;
+using Yotill.Solana;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +20,9 @@ builder.Services.AddDbContext<YotillDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Yotill")
         ?? throw new InvalidOperationException("ConnectionStrings:Yotill is not configured.")));
 builder.Services.AddScoped<InvoiceService>();
+builder.Services.Configure<SolanaOptions>(builder.Configuration.GetSection(SolanaOptions.Section));
+builder.Services.AddHttpClient<SolanaRpcClient>();
+builder.Services.AddScoped<WalletService>();
 
 var app = builder.Build();
 
@@ -49,6 +53,7 @@ app.MapGet("/api/health", () => Results.Ok(new
 }));
 
 app.MapQuoteEndpoints();
+app.MapWalletEndpoints();
 app.MapRazorPages();
 
 app.Run();

@@ -28,7 +28,9 @@
                         break;
                     default:
                         <p class="small text-muted">Link valid until @i.ExpiresAt.ToString("dd MMM yyyy HH:mm") UTC</p>
-                        <div id="pay-app" data-invoice="@i.Id"></div>
+                        <div id="pay-app" data-invoice="@i.Id">
+                            <noscript><div class="alert alert-warning">Turn on JavaScript to pay with your wallet.</div></noscript>
+                        </div>
                         break;
                 }
                 <p class="small text-muted mt-3 mb-0">
@@ -38,3 +40,10 @@
         </div>
     </div>
 </div>
+
+@section Scripts {
+    @if (Model.Invoice.Status is InvoiceStatus.Created or InvoiceStatus.AwaitingSignature)
+    {
+        <script src="~/js/pay.js" asp-append-version="true"></script>
+    }
+}

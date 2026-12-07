@@ -1,0 +1,102 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Options;
+
+namespace Yotill.Solana;
+
+public sealed class SolanaOptions
+{
+    public const string Section = "Solana";
+
+    /// <summary>Mainnet RPC URL. May embed a provider key (e.g. Helius), so treat it as a secret: user-secrets / server config.</summary>
+    public string RpcUrl { get; set; } = "https://api.mainnet-beta.solana.com";
+}
+
+public sealed class SolanaRpcException(string message, bool transient) : Exception(message)
+{
+    /// <summary>Network/rate-limit problems: the answer is unknown, not negative.</summary>
+    public bool Transient { get; } = transient;
+}
+
+/// <summary>Minimal JSON-RPC client for the few Solana calls Yotill needs. Never logs the RPC URL.</summary>
+public sealed class SolanaRpcClient
+{
+    private readonly HttpClient _http;
+    private readonly ILogger<SolanaRpcClient> _log;
+    private int _id;
+
+    public SolanaRpcClient(HttpClient http, IOptions<SolanaOptions> options, ILogger<SolanaRpcClient> log)
+    {
+        _http = http;
+        _log = log;
+        _http.BaseAddress = new Uri(options.Value.RpcUrl);
+        _http.Timeout = TimeSpan.FromSeconds(15);
+    }
+
+    public async Task<JsonNode?> CallAsync(string method, JsonArray parameters, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var body = new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = Interlocked.Increment(ref _id),
+                ["method"] = method,
+                ["params"] = parameters.DeepClone(),
+            };
+            HttpResponseMessage res;
+            try
+            {
+                res = await _http.PostAsJsonAsync("", body, ct);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                _log.LogWarning("Solana RPC {Method} failed: {Error}", method, ex.GetType().Name);
+                if (attempt < 3) { await Task.Delay(400 * attempt, ct); continue; }
+                throw new SolanaRpcException("Couldn't reach the Solana network. Try again.", transient: true);
+            }
+
+            using (res)
+            {
+                if (res.StatusCode == HttpStatusCode.TooManyRequests || (int)res.StatusCode >= 500)
+                {
+                    _log.LogWarning("Solana RPC {Method} returned {Status}", method, (int)res.StatusCode);
+                    if (attempt < 3) { await Task.Delay(600 * attempt, ct); continue; }
+                    throw new SolanaRpcException("The Solana network is busy. Try again in a moment.", transient: true);
+                }
+                var json = await res.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
+                if (json?["error"] is { } err)
+                {
+                    _log.LogWarning("Solana RPC {Method} error {Code}", method, err["code"]?.ToString());
+                    throw new SolanaRpcException($"Solana RPC error: {err["message"]}", transient: false);
+                }
+                return json?["result"];
+            }
+        }
+    }
+
+    public async Task<ulong> GetBalanceLamportsAsync(string owner, CancellationToken ct)
+    {
+        var r = await CallAsync("getBalance", [owner, new JsonObject { ["commitment"] = "confirmed" }], ct);
+        return r?["value"]?.GetValue<ulong>() ?? 0;
+    }
+
+    /// <summary>Parsed token accounts owned by <paramref name="owner"/> under one token program.</summary>
+    public async Task<JsonArray> GetTokenAccountsByOwnerAsync(string owner, string programId, CancellationToken ct)
+    {
+        var r = await CallAsync("getTokenAccountsByOwner",
+            [owner, new JsonObject { ["programId"] = programId }, new JsonObject { ["encoding"] = "jsonParsed", ["commitment"] = "confirmed" }], ct);
+        return r?["value"] as JsonArray ?? [];
+    }
+
+    /// <summary>Returns the parsed account, or null if it doesn't exist.</summary>
+    public async Task<JsonNode?> GetAccountInfoParsedAsync(string address, CancellationToken ct)
+    {
+        var r = await CallAsync("getAccountInfo", [address, new JsonObject { ["encoding"] = "jsonParsed", ["commitment"] = "confirmed" }], ct);
+        return r?["value"];
+    }
+
+    public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web);
+}
