@@ -23,6 +23,10 @@ builder.Services.AddScoped<InvoiceService>();
 builder.Services.Configure<SolanaOptions>(builder.Configuration.GetSection(SolanaOptions.Section));
 builder.Services.AddHttpClient<SolanaRpcClient>();
 builder.Services.AddScoped<WalletService>();
+builder.Services.Configure<JupiterOptions>(builder.Configuration.GetSection(JupiterOptions.Section));
+builder.Services.AddHttpClient<JupiterService>();
+builder.Services.Configure<PaymentOptions>(builder.Configuration.GetSection(PaymentOptions.Section));
+builder.Services.AddScoped<PaymentQuoteService>();
 
 var app = builder.Build();
 
@@ -54,6 +58,7 @@ app.MapGet("/api/health", () => Results.Ok(new
 
 app.MapQuoteEndpoints();
 app.MapWalletEndpoints();
+app.MapInvoiceEndpoints();
 app.MapRazorPages();
 
 app.Run();

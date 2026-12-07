@@ -44,6 +44,7 @@
 @section Scripts {
     @if (Model.Invoice.Status is InvoiceStatus.Created or InvoiceStatus.AwaitingSignature)
     {
+        <script src="~/js/pay-quote.js" asp-append-version="true"></script>
         <script src="~/js/pay.js" asp-append-version="true"></script>
     }
 }
