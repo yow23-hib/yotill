@@ -85,6 +85,53 @@ public class PaymentVerifierTests
         Assert.Equal(InvoiceStatus.Confirmed, again.Status);
     }
 
+    /// <summary>Phantom's signAndSendTransaction may add instructions: the landed bytes differ from what Yotill issued.</summary>
+    private static async Task<(string Wire, string Signature, PreparedPayment P)> WalletSendsModifiedAsync(Ctx c)
+    {
+        var p = await c.Pay.PrepareAsync(c.Invoice, Usdc, PaymentQuoteServiceTests.Payer, default);
+        var bytes = Convert.FromBase64String(Sign(p.TransactionBase64));
+        bytes[^1] ^= 0x5A;                                   // the wallet changed the message
+        var wire = Convert.ToBase64String(bytes);
+        var sig = Base58.Encode(bytes.AsSpan(1, 64));
+        var r = await c.Pay.RecordWalletSentAsync(c.Invoice, p.AttemptId, sig, default);
+        Assert.Equal("submitted", r.Status);
+        Assert.Equal(InvoiceStatus.Submitted, c.Invoice.Status);
+        return (wire, sig, p);
+    }
+
+    [Fact]
+    public async Task Wallet_sent_modified_transaction_confirms_when_signature_payer_time_and_amount_match()
+    {
+        var c = await MakeAsync();
+        var (wire, sig, _) = await WalletSendsModifiedAsync(c);
+        var tx = TxResult(wire, c.Invoice, "0", "3663004");
+        tx["blockTime"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        c.Rpc.Transactions[sig] = tx;
+
+        var r = await c.Verifier.VerifyAsync(c.Invoice, default);
+        Assert.Equal(InvoiceStatus.Confirmed, r.Status);
+        Assert.Equal(sig, c.Invoice.TxSignature);
+    }
+
+    [Fact]
+    public async Task Wallet_sent_transaction_that_landed_before_the_quote_is_rejected()
+    {
+        var c = await MakeAsync();
+        var (wire, sig, _) = await WalletSendsModifiedAsync(c);
+        c.Rpc.Transactions[sig] = TxResult(wire, c.Invoice, "0", "3663004");   // blockTime long before the attempt
+        Assert.Equal(InvoiceStatus.Failed, (await c.Verifier.VerifyAsync(c.Invoice, default)).Status);
+        Assert.Null(c.Invoice.TxSignature);
+    }
+
+    [Fact]
+    public async Task Wallet_sent_rejects_a_malformed_signature()
+    {
+        var c = await MakeAsync();
+        var p = await c.Pay.PrepareAsync(c.Invoice, Usdc, PaymentQuoteServiceTests.Payer, default);
+        await Assert.ThrowsAsync<PaymentException>(() => c.Pay.RecordWalletSentAsync(c.Invoice, p.AttemptId, "not-a-signature", default));
+        Assert.NotEqual(InvoiceStatus.Submitted, c.Invoice.Status);
+    }
+
     [Fact]
     public async Task Fails_when_amount_is_short()
     {

@@ -228,6 +228,30 @@
             }
 
             const tx = window.YotillSolana.fromBase64(prep.transaction);
+
+            // Preferred: Phantom signs AND sends (it may add its own priority-fee/safety instructions, which is fine:
+            // the server verifies the landed transaction on-chain). Only when the customer pays the network fee;
+            // gasless routes need Jupiter's co-signature, so they keep the sign-then-relay path below.
+            const feePayer = tx.message?.staticAccountKeys?.[0]?.toBase58?.();
+            if (feePayer === current.publicKey && typeof provider.signAndSendTransaction === 'function') {
+                let sent;
+                try {
+                    sent = await provider.signAndSendTransaction(tx);
+                } catch (err) {
+                    if (err?.code === 4001) { fail('You cancelled in Phantom. Nothing was sent.'); steps.remove(); stage('verified'); return; }
+                    throw new Error('Phantom could not send the transaction. Nothing was paid.');
+                }
+                show(2);
+                const signature = typeof sent === 'string' ? sent : sent?.signature;
+                let result;
+                for (let i = 0; i < 4 && !result; i++) {
+                    try { result = await postJson(`/api/invoices/${current.invoiceId}/sent`, { attemptId: prep.attemptId, signature }); }
+                    catch (err) { if (i === 3) { showSentButUnrecorded(signature); return; } await new Promise(r => setTimeout(r, 1500)); }
+                }
+                showSubmitted(result, show);
+                return;
+            }
+
             let signed;
             try {
                 signed = await provider.signTransaction(tx);
@@ -286,6 +310,22 @@
                 wrap.replaceChildren(err, again);
             },
         });
+    }
+
+    // Phantom already broadcast the payment but our server couldn't be told. Never offer "Pay" again here.
+    function showSentButUnrecorded(signature) {
+        clearInterval(timer);
+        const wrap = el('div');
+        wrap.dataset.role = 'submitted';
+        const msg = el('p', 'app-notice notice-warn', "Your payment was sent from Phantom, but we couldn't reach Yotill to record it. Don't pay again. Refresh this page in a minute, or send the merchant this transaction link: ");
+        if (signature) {
+            const a = el('a', 'receipt-link', 'View on Solscan');
+            a.href = `https://solscan.io/tx/${encodeURIComponent(signature)}`;
+            a.target = '_blank'; a.rel = 'noopener';
+            msg.append(a);
+        }
+        wrap.append(msg);
+        box.replaceChildren(wrap);
     }
 
     async function postJson(url, data) {

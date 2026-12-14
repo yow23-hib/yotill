@@ -70,6 +70,22 @@ public static class InvoiceEndpoints
             catch (PaymentException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode); }
         });
 
+        // POST /api/invoices/{id}/sent  { attemptId, signature }
+        // The customer's wallet signed and broadcast the transaction itself. Records the signature; does NOT mark the invoice paid.
+        app.MapPost("/api/invoices/{id:guid}/sent", async (Guid id, SentRequest req,
+            InvoiceService invoices, PaymentService payments, CancellationToken ct) =>
+        {
+            if (req.AttemptId == Guid.Empty || string.IsNullOrEmpty(req.Signature) || req.Signature.Length > 100)
+                return Results.Problem("Missing transaction signature.", statusCode: 400);
+            var invoice = await invoices.GetInvoiceAsync(id, ct);
+            if (invoice is null) return Results.Problem("Invoice not found.", statusCode: 404);
+            try
+            {
+                return Results.Ok(await payments.RecordWalletSentAsync(invoice, req.AttemptId, req.Signature, ct));
+            }
+            catch (PaymentException ex) { return Results.Problem(ex.Message, statusCode: ex.StatusCode); }
+        });
+
         // GET /api/invoices/{id}/status : verifies on-chain if a payment was submitted, then reports.
         app.MapGet("/api/invoices/{id:guid}/status", async (Guid id, InvoiceService invoices, PaymentVerifier verifier, CancellationToken ct) =>
         {
@@ -94,4 +110,5 @@ public static class InvoiceEndpoints
 
     public sealed record PrepareRequest(string? Token, string? Payer);
     public sealed record SubmitRequest(Guid AttemptId, string? SignedTransaction);
+    public sealed record SentRequest(Guid AttemptId, string? Signature);
 }

@@ -46,8 +46,13 @@ public sealed class PaymentVerifier(YotillDbContext db, SolanaRpcClient rpc, Tim
                 return await HandleNotFoundAsync(invoice, attempts, ct);
 
             // 2. The landed message must be one we issued for THIS invoice (binds the tx to the invoice).
+            //    Or, when the customer's wallet sent it itself (it may add instructions, so the bytes differ): the exact
+            //    signature reported for one of this invoice's attempts, signed by that attempt's payer, landed after the quote.
             var wire = tx["transaction"]?[0]?.GetValue<string>();
-            if (wire is null || !SolanaTransaction.TryParse(wire, out var parsed) || !issuedHashes.Contains(parsed.MessageHashHex))
+            if (wire is null || !SolanaTransaction.TryParse(wire, out var parsed))
+                return await FailAsync(invoice, attempts, signature, "The transaction on-chain is not the one issued for this invoice.", ct);
+            var walletSent = issuedHashes.Contains(parsed.MessageHashHex) ? null : attempts.FirstOrDefault(a => a.Signature == signature);
+            if (!issuedHashes.Contains(parsed.MessageHashHex) && !IsWalletSentMatch(walletSent, parsed, tx))
                 return await FailAsync(invoice, attempts, signature, "The transaction on-chain is not the one issued for this invoice.", ct);
 
             // 3. It must have succeeded.
@@ -76,7 +81,7 @@ public sealed class PaymentVerifier(YotillDbContext db, SolanaRpcClient rpc, Tim
             invoice.ConfirmedAt = tx["blockTime"] is JsonValue bt && bt.TryGetValue<long>(out var unix)
                 ? DateTimeOffset.FromUnixTimeSeconds(unix) : clock.GetUtcNow();
             invoice.FailureReason = null;
-            var winner = attempts.FirstOrDefault(a => a.MessageHash == parsed.MessageHashHex);
+            var winner = attempts.FirstOrDefault(a => a.MessageHash == parsed.MessageHashHex) ?? walletSent;
             if (winner is not null) winner.Signature = signature;
             await db.SaveChangesAsync(ct);
             log.LogInformation("Invoice {Invoice} confirmed on-chain", invoice.Id);
@@ -94,6 +99,15 @@ public sealed class PaymentVerifier(YotillDbContext db, SolanaRpcClient rpc, Tim
             db.ChangeTracker.Clear();
             return new(InvoiceStatus.Submitted, "Signature conflict; will re-check.");
         }
+    }
+
+    /// <summary>A wallet-sent transaction counts only if it is the attempt's reported signature, signed by its payer, after the quote.</summary>
+    public static bool IsWalletSentMatch(PaymentAttempt? attempt, SolanaTransaction parsed, JsonNode tx)
+    {
+        if (attempt is null || !parsed.HasSignatureFrom(attempt.PayerWallet)) return false;
+        if (tx["blockTime"] is JsonValue bt && bt.TryGetValue<long>(out var unix))
+            return DateTimeOffset.FromUnixTimeSeconds(unix) >= attempt.CreatedAt.AddMinutes(-2);   // clock skew margin
+        return true;
     }
 
     /// <summary>USDC gained by the invoice's settlement account in this transaction (post - pre, raw units).</summary>

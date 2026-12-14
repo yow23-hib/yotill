@@ -166,6 +166,44 @@ public sealed class PaymentService(
         }
     }
 
+    /// <summary>
+    /// The customer's wallet signed AND sent the transaction itself (Phantom's signAndSendTransaction, which may add its
+    /// own instructions, e.g. priority fees or safety checks). We only record the signature here; the invoice is marked
+    /// paid solely by <see cref="PaymentVerifier"/>, which checks on-chain that this exact signature succeeded, was signed
+    /// by the attempt's payer after the quote was issued, and delivered at least the invoice amount to the merchant.
+    /// </summary>
+    public async Task<SubmitResult> RecordWalletSentAsync(Invoice invoice, Guid attemptId, string signature, CancellationToken ct)
+    {
+        if (!Base58.TryDecode(signature, out var raw) || raw.Length != 64)
+            throw new PaymentException("That isn't a valid transaction signature.");
+        var attempt = await db.PaymentAttempts.FirstOrDefaultAsync(a => a.Id == attemptId && a.InvoiceId == invoice.Id, ct)
+            ?? throw new PaymentException("Unknown payment attempt.", 404);
+
+        // Idempotent: the page may retry after a network hiccup.
+        if (attempt.Status == AttemptStatus.Submitted && attempt.Signature == signature)
+            return new SubmitResult("submitted", signature, "Sent. Verifying on the Solana blockchain…");
+        if (attempt.Status != AttemptStatus.Pending) throw new PaymentException("This payment was already sent.", 409);
+        // No expiry check: the wallet has already broadcast it, so the chain decides. Only an invoice that can still be paid is accepted.
+        if (invoice.Status == InvoiceStatus.Submitted) throw new PaymentException("A payment for this invoice is already being processed.", 409);
+        EnsurePayable(invoice);
+
+        var now = clock.GetUtcNow();
+        invoice.Status = InvoiceStatus.Submitted;
+        invoice.SubmittedAt = now;
+        invoice.PayerWallet = attempt.PayerWallet;
+        invoice.PaidTokenMint = attempt.InputMint;
+        invoice.PaidTokenSymbol = attempt.InputSymbol;
+        invoice.PaidTokenAmount = WalletService.ToUi(System.Numerics.BigInteger.Parse(attempt.InAmountRaw), attempt.InputDecimals);
+        invoice.TxSignature = signature;
+        invoice.FailureReason = null;
+        attempt.Status = AttemptStatus.Submitted;
+        attempt.Signature = signature;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { throw new PaymentException("Another payment for this invoice is already in progress.", 409); }
+        catch (DbUpdateException) { throw new PaymentException("This transaction was already used for a payment.", 409); }
+        return new SubmitResult("submitted", signature, "Sent. Verifying on the Solana blockchain…");
+    }
+
     private async Task MarkFailedAsync(Invoice invoice, PaymentAttempt attempt, string? signature, string reason, CancellationToken ct)
     {
         attempt.Status = AttemptStatus.Failed;
