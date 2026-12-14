@@ -128,6 +128,33 @@ public class PaymentServiceTests
     }
 
     [Fact]
+    public void Create_account_instruction_is_inserted_after_compute_budget_and_roundtrips()
+    {
+        const string payer = PaymentQuoteServiceTests.Payer, owner = PaymentQuoteServiceTests.MerchantWallet;
+        var ata = SolanaAddress.GetAssociatedTokenAddress(owner, SolanaTokens.UsdcMint);
+        var blockhash = "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM";
+        var (_, msg) = LegacyTransactionBuilder.Build(payer, blockhash,
+        [
+            LegacyTransactionBuilder.SetComputeUnitLimit(200_000),
+            LegacyTransactionBuilder.SetComputeUnitPrice(1000),
+            LegacyTransactionBuilder.Memo("swap", payer),
+        ]);
+
+        var (tx, newMsg) = LegacyTransactionBuilder.InsertAfterComputeBudget(msg,
+            LegacyTransactionBuilder.CreateAtaIdempotent(payer, ata, owner, SolanaTokens.UsdcMint));
+
+        var (feePayer, bh, ixs) = LegacyTransactionBuilder.Decompile(newMsg);
+        Assert.Equal(payer, feePayer);
+        Assert.Equal(blockhash, bh);
+        Assert.Equal([LegacyTransactionBuilder.ComputeBudgetProgram, LegacyTransactionBuilder.ComputeBudgetProgram,
+            SolanaAddress.AssociatedTokenProgram, LegacyTransactionBuilder.MemoProgram], ixs.Select(i => i.ProgramId));
+        Assert.Contains(ixs[2].Accounts, a => a.Address == ata && a.IsWritable && !a.IsSigner);
+        Assert.True(SolanaTransaction.TryParse(tx, out var parsed));
+        Assert.Equal(1, parsed.NumRequiredSignatures);
+        Assert.Equal(payer, parsed.FeePayer);
+    }
+
+    [Fact]
     public void Legacy_builder_output_roundtrips_through_parser()
     {
         var payer = PaymentQuoteServiceTests.Payer;

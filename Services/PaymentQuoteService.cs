@@ -120,7 +120,7 @@ public sealed class PaymentQuoteService(
         JupiterOrder order;
         try
         {
-            order = await jupiter.GetOrderAsync(inputMint, SolanaTokens.UsdcMint, (ulong)inRaw, payer, invoice.SettlementWallet, ct);
+            order = await jupiter.GetQuoteAsync(inputMint, SolanaTokens.UsdcMint, (ulong)inRaw, ct);
             if (order.MinOutAmount == 0) return Reject("Jupiter couldn't route this token to USDC. Pick another token.", cgPrice: price.PriceUsd, liq: verdict);
 
             var minOut = new BigInteger(order.MinOutAmount);
@@ -130,7 +130,7 @@ public sealed class PaymentQuoteService(
             {
                 // Scale the input by required/minOut, plus 0.2% headroom, and ask once more.
                 var scaled = inRaw * requiredRaw * 1002 / (minOut * 1000) + 1;
-                var second = await jupiter.GetOrderAsync(inputMint, SolanaTokens.UsdcMint, (ulong)scaled, payer, invoice.SettlementWallet, ct);
+                var second = await jupiter.GetQuoteAsync(inputMint, SolanaTokens.UsdcMint, (ulong)scaled, ct);
                 if (second.MinOutAmount >= requiredRaw) order = second;
                 else if (tooLow) return Reject("The price moved while quoting. Try again.", cgPrice: price.PriceUsd, liq: verdict);
             }
@@ -148,11 +148,14 @@ public sealed class PaymentQuoteService(
         var jupPrice = minUsdc * fiat.UsdcInUsd / inUi;
         var deviation = Math.Round((price.PriceUsd - jupPrice) / price.PriceUsd * 100m, 2);
 
+        // The customer's transaction also creates the merchant's USDC account if it doesn't exist yet.
+        var swapAtaExists = await MerchantAtaExistsAsync(invoice.SettlementTokenAccount, ct);
         var swapFees = new QuoteFees(order.FeeBps, order.FeeMint,
-            order.SignatureFeeLamports + order.PrioritizationFeeLamports,
-            order.Gasless ? "Jupiter (gasless)" : "you",
-            order.RentFeeLamports, order.RentFeeLamports > 0 ? (order.RentFeePayer is null ? "you" : "Jupiter") : null,
-            $"Swap via Jupiter ({order.Router ?? "best route"}). Jupiter's fee is included in the amount. No Yotill fee. Final network fee is shown by your wallet before you approve.");
+            order.SignatureFeeLamports + order.PrioritizationFeeLamports, "you (at most)",
+            swapAtaExists ? 0 : AtaRentLamports, swapAtaExists ? null : "you",
+            $"Swap via Jupiter ({order.Router ?? "best route"}), straight into the merchant's USDC account. No Yotill fee. "
+            + (swapAtaExists ? "" : "The merchant's USDC account doesn't exist yet, so this payment also creates it (one-time Solana rent, about 0.002 SOL). ")
+            + "Your wallet shows the final network fee before you approve.");
 
         string? reason = null;
         if (order.PriceImpactPercent > liqOptions.Value.MaxPriceImpactPercent)

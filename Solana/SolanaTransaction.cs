@@ -166,6 +166,45 @@ public static class LegacyTransactionBuilder
         return (tx.ToArray(), message);
     }
 
+    /// <summary>Decodes a legacy (non-versioned) message back into fee payer, blockhash and instructions.</summary>
+    public static (string FeePayer, string Blockhash, List<Instruction> Instructions) Decompile(byte[] message)
+    {
+        if ((message[0] & 0x80) != 0) throw new ArgumentException("Only legacy messages can be decompiled.");
+        int req = message[0], roSigned = message[1], roUnsigned = message[2];
+        var m = 3;
+        var keyCount = SolanaTransaction.ReadCompactU16(message, ref m);
+        var keys = new string[keyCount];
+        for (var i = 0; i < keyCount; i++) { keys[i] = Base58.Encode(message.AsSpan(m, 32)); m += 32; }
+        var blockhash = Base58.Encode(message.AsSpan(m, 32)); m += 32;
+        bool Signer(int i) => i < req;
+        bool Writable(int i) => i < req ? i < req - roSigned : i < keyCount - roUnsigned;
+        var ixCount = SolanaTransaction.ReadCompactU16(message, ref m);
+        var ixs = new List<Instruction>(ixCount);
+        for (var n = 0; n < ixCount; n++)
+        {
+            var program = keys[message[m++]];
+            var accCount = SolanaTransaction.ReadCompactU16(message, ref m);
+            var accs = new List<AccountMeta>(accCount);
+            for (var a = 0; a < accCount; a++) { var idx = message[m++]; accs.Add(new(keys[idx], Signer(idx), Writable(idx))); }
+            var len = SolanaTransaction.ReadCompactU16(message, ref m);
+            ixs.Add(new(program, accs, message[m..(m + len)])); m += len;
+        }
+        if (m != message.Length) throw new ArgumentException("Trailing bytes in message.");
+        return (keys[0], blockhash, ixs);
+    }
+
+    /// <summary>Re-builds a legacy transaction with <paramref name="ix"/> inserted right after its compute-budget instructions.</summary>
+    public static (byte[] Transaction, byte[] Message) InsertAfterComputeBudget(byte[] message, Instruction ix)
+    {
+        var (payer, blockhash, ixs) = Decompile(message);
+        var at = 0;
+        while (at < ixs.Count && ixs[at].ProgramId == ComputeBudgetProgram) at++;
+        ixs.Insert(at, ix);
+        return Build(payer, blockhash, ixs);
+    }
+
+    public const int MaxTransactionBytes = 1232;
+
     public static Instruction SetComputeUnitLimit(uint units)
     {
         var d = new byte[5]; d[0] = 2; BinaryPrimitives.WriteUInt32LittleEndian(d.AsSpan(1), units);

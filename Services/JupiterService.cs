@@ -35,7 +35,8 @@ public sealed record JupiterOrder(
     long RentFeeLamports, string? RentFeePayer,
     bool Gasless, string? Router, string RequestId,
     string? TransactionBase64, string? LastValidBlockHeight,
-    decimal? InUsdValue, decimal? OutUsdValue);
+    decimal? InUsdValue, decimal? OutUsdValue,
+    string? QuoteJson = null);   // Metis /quote response, passed back unchanged to /swap
 
 /// <summary>
 /// Jupiter Swap API V2 client. The optional API key is sent only as the x-api-key header.
@@ -87,6 +88,67 @@ public sealed class JupiterService
             Str(r, "router"), Str(r, "requestId") ?? "",
             Str(r, "transaction"), Str(r, "lastValidBlockHeight"),
             Num(r, "inUsdValue"), Num(r, "outUsdValue"));
+    }
+
+    /// <summary>Slippage for the standard (Metis) swap. The quote's guaranteed minimum already accounts for it.</summary>
+    public const int SwapSlippageBps = 50;
+    /// <summary>Cap on the priority fee the customer pays (0.00002 SOL).</summary>
+    public const long PriorityFeeCapLamports = 20_000;
+
+    /// <summary>
+    /// Standard swap quote (GET /swap/v1/quote, ExactIn), sized to fit a legacy transaction so a "create account"
+    /// instruction can be added. Unlike /order this never returns a gasless route: the customer pays the network fee,
+    /// so their wallet can sign and send it by itself.
+    /// </summary>
+    public async Task<JupiterOrder> GetQuoteAsync(string inputMint, string outputMint, ulong amount, CancellationToken ct)
+    {
+        var q = $"../v1/quote?inputMint={inputMint}&outputMint={outputMint}&amount={amount}&slippageBps={SwapSlippageBps}" +
+                "&swapMode=ExactIn&asLegacyTransaction=true&maxAccounts=20";
+        using var doc = await SendAsync(HttpMethod.Get, q, null, ct);
+        var r = doc.RootElement;
+        if (!r.TryGetProperty("inAmount", out _))
+            throw new JupiterException(Friendly(Str(r, "error") ?? Str(r, "errorMessage")), 422);
+        // priceImpactPct is a fraction ("0.0012" = 0.12%); the test fake and /order use percent "priceImpact".
+        var impact = Num(r, "priceImpactPct") is { } frac ? frac * 100m : Num(r, "priceImpact") ?? 0m;
+        string? router = null;
+        if (r.TryGetProperty("routePlan", out var plan) && plan.ValueKind == JsonValueKind.Array)
+            router = string.Join(" + ", plan.EnumerateArray()
+                .Select(p => p.TryGetProperty("swapInfo", out var si) ? Str(si, "label") : null).Where(l => l is not null).Distinct());
+        return new JupiterOrder(
+            Str(r, "inputMint") ?? inputMint, Str(r, "outputMint") ?? outputMint,
+            U64(r, "inAmount"), U64(r, "outAmount"), U64(r, "otherAmountThreshold"),
+            (int)(Num(r, "slippageBps") ?? SwapSlippageBps), impact,
+            0, null, 5000, null, PriorityFeeCapLamports, null, 0, null,
+            false, string.IsNullOrEmpty(router) ? Str(r, "router") : router, "",
+            null, null, null, null, r.GetRawText());
+    }
+
+    /// <summary>
+    /// POST /swap/v1/swap: a legacy transaction for <paramref name="user"/> (sole signer and fee payer) that delivers the
+    /// output straight into <paramref name="destinationTokenAccount"/> (the merchant's USDC account, which must exist
+    /// by the time it runs). Includes compute-budget instructions, so wallets don't add their own fees.
+    /// </summary>
+    public async Task<(string TransactionBase64, ulong? LastValidBlockHeight)> BuildSwapAsync(string quoteJson, string user, string destinationTokenAccount, CancellationToken ct)
+    {
+        var body = new System.Text.Json.Nodes.JsonObject
+        {
+            ["quoteResponse"] = System.Text.Json.Nodes.JsonNode.Parse(quoteJson),
+            ["userPublicKey"] = user,
+            ["destinationTokenAccount"] = destinationTokenAccount,
+            ["asLegacyTransaction"] = true,
+            ["wrapAndUnwrapSol"] = true,
+            ["dynamicComputeUnitLimit"] = true,
+            ["prioritizationFeeLamports"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["priorityLevelWithMaxLamports"] = new System.Text.Json.Nodes.JsonObject { ["maxLamports"] = PriorityFeeCapLamports, ["priorityLevel"] = "medium" },
+            },
+        };
+        using var doc = await SendAsync(HttpMethod.Post, "../v1/swap", body.ToJsonString(), ct);
+        var r = doc.RootElement;
+        var tx = Str(r, "swapTransaction") ?? throw new JupiterException("Jupiter didn't return a transaction. Try again.", 502);
+        ulong? lastValid = r.TryGetProperty("lastValidBlockHeight", out var lv) && lv.ValueKind == JsonValueKind.Number && lv.TryGetUInt64(out var h) ? h
+            : ulong.TryParse(Str(r, "lastValidBlockHeight"), out var hs) ? hs : null;
+        return (tx, lastValid);
     }
 
     /// <summary>POST /execute: lands a transaction from /order that the customer has signed.</summary>

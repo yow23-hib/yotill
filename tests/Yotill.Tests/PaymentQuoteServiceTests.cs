@@ -172,8 +172,9 @@ public class PaymentQuoteServiceTests
         Assert.True(q.MinUsdc >= q.RequiredUsdc);
         Assert.True(q.MinUsdc <= q.RequiredUsdc * 1.006m);          // overshoot stays small
         Assert.Single(rig.Jup.RequestedAmounts);                     // CoinGecko estimate + 0.5% was enough
-        Assert.Equal(2, q.Fees!.JupiterFeeBps);
-        Assert.Equal(6000, q.Fees.NetworkFeeLamports);
+        Assert.Equal(0, q.Fees!.JupiterFeeBps);                      // standard swap: no Jupiter platform fee
+        Assert.Equal(5000 + JupiterService.PriorityFeeCapLamports, q.Fees.NetworkFeeLamports);   // upper bound, paid by the customer
+        Assert.Equal("you (at most)", q.Fees.NetworkFeePaidBy);
     }
 
     [Fact]

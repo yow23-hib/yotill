@@ -42,14 +42,10 @@ public sealed class PaymentService(
         else
         {
             var order = quote.Order ?? throw new PaymentException("No route from Jupiter. Try again.", 502);
-            if (string.IsNullOrEmpty(order.TransactionBase64))
-                throw new PaymentException("Jupiter didn't return a transaction. Try again.", 502);
-            if (!SolanaTransaction.TryParse(order.TransactionBase64, out var jtx) || !jtx.RequiresSignatureFrom(payer))
-                throw new PaymentException("Jupiter returned an unexpected transaction.", 502);
-            txBase64 = order.TransactionBase64;
+            if (order.QuoteJson is null) throw new PaymentException("No route from Jupiter. Try again.", 502);
+            (txBase64, lastValid) = await BuildSwapTransactionAsync(invoice, payer, order.QuoteJson, quote.Fees?.RentLamports > 0, ct);
+            SolanaTransaction.TryParse(txBase64, out var jtx);
             messageHash = jtx.MessageHashHex;
-            requestId = order.RequestId;
-            lastValid = ulong.TryParse(order.LastValidBlockHeight, out var h) ? h : null;
         }
 
         var now = clock.GetUtcNow();
@@ -117,7 +113,7 @@ public sealed class PaymentService(
         try
         {
             string signature;
-            if (attempt.Kind == "direct_usdc")
+            if (attempt.Kind == "direct_usdc" || string.IsNullOrEmpty(attempt.JupiterRequestId))
             {
                 signature = await rpc.SendTransactionAsync(signedBase64, ct);
             }
@@ -213,6 +209,30 @@ public sealed class PaymentService(
         invoice.FailureReason = Truncate(reason);
         invoice.TxSignature = null;   // a failed tx doesn't consume the invoice; keep the unique slot free
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Jupiter's swap transaction, paying the merchant's USDC account directly. The customer must be its only signer and
+    /// fee payer (so their wallet can sign and send it). If the merchant's USDC account is missing, a CreateIdempotent
+    /// instruction (paid by the customer) is inserted before the swap.
+    /// </summary>
+    private async Task<(string TxBase64, ulong? LastValid)> BuildSwapTransactionAsync(Invoice invoice, string payer, string quoteJson, bool createMerchantAta, CancellationToken ct)
+    {
+        string tx64; ulong? lastValid;
+        try { (tx64, lastValid) = await jupiter.BuildSwapAsync(quoteJson, payer, invoice.SettlementTokenAccount, ct); }
+        catch (JupiterException ex) { throw new PaymentException(ex.Message, ex.StatusCode); }
+
+        if (!SolanaTransaction.TryParse(tx64, out var tx) || tx.IsVersioned || tx.FeePayer != payer || tx.NumRequiredSignatures != 1)
+            throw new PaymentException("Jupiter returned an unexpected transaction.", 502);
+        if (createMerchantAta)
+        {
+            var ix = LegacyTransactionBuilder.CreateAtaIdempotent(payer, invoice.SettlementTokenAccount, invoice.SettlementWallet, invoice.UsdcMint);
+            var (bytes, _) = LegacyTransactionBuilder.InsertAfterComputeBudget(tx.Message, ix);
+            if (bytes.Length > LegacyTransactionBuilder.MaxTransactionBytes)
+                throw new PaymentException("This swap route is too large to also create the merchant's USDC account. Pay with SOL or USDC, or try again.", 422);
+            tx64 = Convert.ToBase64String(bytes);
+        }
+        return (tx64, lastValid);
     }
 
     private async Task<(string TxBase64, string MessageHash, ulong LastValid)> BuildDirectUsdcAsync(Invoice invoice, string payer, ulong amount, CancellationToken ct)
