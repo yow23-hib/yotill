@@ -1,29 +1,111 @@
 @page "/merchant"
 @model Yotill.Pages.Merchant.StartModel
 @{
-    ViewData["Title"] = "Start selling";
+    ViewData["Title"] = "Create an invoice";
+    Layout = "_YotillLayout";
+    ViewData["Mode"] = "create";
 }
-<div class="row justify-content-center">
-    <div class="col-md-7 col-lg-6">
-        <h1 class="h3 mb-3">Accept crypto, priced in Naira</h1>
-        <p class="text-muted">Tell us where to send your USDC. You'll get a private dashboard link to create invoices. There's no password, so keep that link safe.</p>
-
-        @if (Model.Error is not null)
-        {
-            <div class="alert alert-danger" role="alert">@Model.Error</div>
-        }
-
-        <form method="post" class="vstack gap-3">
-            <div>
-                <label class="form-label" asp-for="BusinessName">Business name</label>
-                <input class="form-control" asp-for="BusinessName" maxlength="80" required autocomplete="organization" />
-            </div>
-            <div>
-                <label class="form-label" asp-for="Wallet">Your Solana wallet address (receives USDC)</label>
-                <input class="form-control font-monospace" asp-for="Wallet" maxlength="44" required autocomplete="off" spellcheck="false" />
-                <div class="form-text">Paste your wallet address from Phantom or another Solana wallet, not a token account.</div>
-            </div>
-            <button class="btn btn-primary" type="submit">Create my dashboard</button>
-        </form>
+<main class="page-shell">
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">MERCHANT WORKSPACE <span class="live-dot"></span></p>
+            <h1>Create an invoice</h1>
+            <p class="subheading">A single link. Any token. Settled in USDC.</p>
+        </div>
+        <span class="network-chip"><span class="solana-mark">◎</span> Solana network</span>
     </div>
-</div>
+
+    <div class="creator-layout">
+        <form class="surface invoice-form" method="post" id="create-form">
+            <div class="section-top">
+                <div>
+                    <span class="step-label">INVOICE DETAILS</span>
+                    <h2>What are you charging for?</h2>
+                </div>
+            </div>
+
+            <label class="field">
+                <span>Merchant / business name</span>
+                <input asp-for="BusinessName" placeholder="Gisuals Brand Studio" autocomplete="organization" maxlength="80" required data-preview="merchant" />
+            </label>
+            <label class="field">
+                <span>Item or service</span>
+                <input asp-for="Description" placeholder="Brand Identity &amp; Social Kit" maxlength="200" required data-preview="description" />
+            </label>
+
+            <div class="field">
+                <span>Invoice amount</span>
+                <div class="amount-control">
+                    <span class="currency-symbol">₦</span>
+                    <input asp-for="Amount" aria-label="Invoice amount in Naira" inputmode="decimal" autocomplete="off" required data-preview="amount" />
+                    <span class="currency-fixed" title="Invoices are priced in Naira">NGN</span>
+                </div>
+                <div class="presets" aria-label="Suggested amounts">
+                    @foreach (var p in new[] { 15000, 50000, 150000 })
+                    {
+                        <button type="button" class="preset" data-amount="@p">₦@p.ToString("N0")</button>
+                    }
+                </div>
+            </div>
+
+            <div class="field">
+                <div class="field-label-row">
+                    <span>Receiving Solana wallet</span>
+                </div>
+                <div class="wallet-input">
+                    <span class="solana-mark">◎</span>
+                    <input asp-for="Wallet" aria-label="Your Solana wallet address (receives USDC)" placeholder="Paste your Solana address" spellcheck="false" autocomplete="off" maxlength="44" required />
+                    <span class="wallet-valid" aria-hidden="true" hidden>
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg>
+                    </span>
+                </div>
+                <small>USDC is sent to this wallet. Use your wallet address from Phantom, not a token account.</small>
+            </div>
+
+            @if (Model.Error is not null)
+            {
+                <p class="form-error" role="alert">@Model.Error</p>
+            }
+            <button class="primary-button full-width" type="submit">
+                <span data-label>Generate payment link</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg>
+            </button>
+            <p class="form-footnote"><span class="lock-mark">↗</span> No funds move until a customer approves a wallet transaction.</p>
+        </form>
+
+        <aside class="preview-column">
+            <div class="preview-caption"><span>LIVE PREVIEW</span><span class="preview-line"></span></div>
+            <div class="ambient-stage merchant-stage">
+                <div class="surface preview-card">
+                    <div class="preview-brand">
+                        <img class="brand-mark" src="~/yotill-favicon-v1.svg" alt="" width="24" height="24" />
+                        <span>Yotill checkout</span>
+                        <span class="preview-lock">Secure</span>
+                    </div>
+                    <div class="preview-content">
+                        <span class="muted-label">INVOICE FROM</span>
+                        <h3 id="pv-merchant">Gisuals Brand Studio</h3>
+                        <p id="pv-description">Brand Identity &amp; Social Kit</p>
+                        <div class="preview-amount"><span>₦</span><span id="pv-amount">50,000.00</span></div>
+                    </div>
+                    <div class="settlement-note">
+                        <span class="settlement-check"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                        <span>Settles in <b>USDC</b> on Solana</span>
+                    </div>
+                    <button type="button" class="preview-disabled" aria-label="Preview only" tabindex="-1">Pay with crypto
+                        <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+            <div class="preview-note">
+                <span class="note-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17H7A5 5 0 0 1 7 7h2"></path><path d="M15 7h2a5 5 0 1 1 0 10h-2"></path><line x1="8" x2="16" y1="12" y2="12"></line></svg></span>
+                <p>Customers choose from tokens with verified liquidity. You receive USDC.</p>
+            </div>
+        </aside>
+    </div>
+    <p class="bottom-note">A safer way to move value across tokens. <span>Built for Solana.</span></p>
+</main>
+
+@section Scripts {
+    <script src="~/js/create-invoice.js" asp-append-version="true"></script>
+}

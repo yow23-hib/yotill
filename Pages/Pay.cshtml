@@ -1,61 +1,128 @@
 @page "/pay/{id:guid}"
 @model Yotill.Pages.PayModel
 @using Yotill.Data
+@using Yotill.Services
 @{
     ViewData["Title"] = $"Pay {Model.Invoice.MerchantName}";
+    ViewData["Mode"] = "checkout";
+    Layout = "_YotillLayout";
     var i = Model.Invoice;
+    var total = $"₦{i.NgnAmount:N2}";
+    const string shield = "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\"></path><path d=\"m9 12 2 2 4-4\"></path>";
 }
-<div class="row justify-content-center">
-    <div class="col-md-7 col-lg-5">
-        <div class="card">
-            <div class="card-body">
-                <p class="text-muted mb-1">Pay</p>
-                <h1 class="h4">@i.MerchantName</h1>
-                <p class="mb-3">@i.Description</p>
-                <p class="display-6 mb-0">₦@i.NgnAmount.ToString("N2")</p>
-                <p class="text-muted">= @i.UsdcAmount.ToString("0.00####") USDC to the merchant</p>
+@if (i.Status == InvoiceStatus.Confirmed)
+{
+    <main class="receipt-shell">
+        <section class="surface receipt-card">
+            <div class="receipt-success">
+                <svg width="58" height="58" viewBox="0 0 58 58" aria-label="Payment verified">
+                    <circle class="draw" cx="29" cy="29" r="25" fill="none" stroke="currentColor" stroke-width="2"></circle>
+                    <path class="draw draw-late" d="M17 29.5l8 8L41 21" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+                <span>PAID</span>
+            </div>
+            <h1>Payment verified</h1>
+            <p class="receipt-subtitle">This payment has been verified on the Solana blockchain.</p>
+            <div class="receipt-amount">@total</div>
+            <div class="receipt-details">
+                <div><span>PAID WITH</span><b>@(i.PaidTokenAmount?.ToString("0.#########")) @(i.PaidTokenSymbol ?? PayModel.Short(i.PaidTokenMint))</b></div>
+                <div><span>SETTLED TO MERCHANT</span><b>@(i.UsdcReceived?.ToString("0.00####")) USDC</b></div>
+                <div><span>MERCHANT</span><b>@i.MerchantName</b></div>
+                <div><span>FOR</span><b>@i.Description</b></div>
+                <div><span>DATE &amp; TIME</span><b>@(i.ConfirmedAt?.ToString("dd MMM yyyy, HH:mm")) UTC</b></div>
+                <div><span>INVOICE REFERENCE</span><b class="mono">@Model.Ref</b></div>
+                <div><span>TRANSACTION SIGNATURE</span>
+                    <a href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener" class="mono receipt-link" title="@i.TxSignature">@PayModel.Short(i.TxSignature) ↗</a></div>
+            </div>
+            <div class="receipt-actions">
+                <button class="outline-button" type="button" onclick="window.print()">Print / Save receipt</button>
+                <a class="primary-button link-button" href="/merchant">Create your own invoice</a>
+            </div>
+        </section>
+        <p class="receipt-footer">Yotill · Pay with what you hold. Rate locked at ₦@i.RateNgnPerUsdc.ToString("N2") per USDC · Data by CoinGecko API</p>
+    </main>
+}
+else
+{
+    <main class="checkout-shell">
+        <div class="ambient-stage @(i.Status == InvoiceStatus.Expired ? "stage-rejected" : "")">
+            <section class="checkout-card surface">
+                <div class="checkout-topline">
+                    <img class="brand-mark" src="~/yotill-favicon-v1.svg" alt="" width="24" height="24" />
+                    <span>PAYMENT REQUEST</span>
+                    <span class="invoice-ref">@Model.Ref</span>
+                </div>
+                <div class="invoice-summary">
+                    <div class="merchant-avatar">@(string.IsNullOrEmpty(i.MerchantName) ? "M" : i.MerchantName[..1].ToUpperInvariant())</div>
+                    <div class="merchant-text">
+                        <span class="muted-label">PAYING</span>
+                        <h1>@i.MerchantName</h1>
+                        <p>@i.Description</p>
+                    </div>
+                    <div class="total-display">
+                        <span class="muted-label">TOTAL DUE</span>
+                        <strong>@total</strong>
+                        <small class="usdc-equiv">= @i.UsdcAmount.ToString("0.00####") USDC</small>
+                    </div>
+                </div>
+                <div class="settle-strip">
+                    <span class="settlement-check"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                    <span>Settles in <b>USDC</b></span>
+                    <span class="strip-separator"></span>
+                    <span class="wallet-mono" title="@i.SettlementWallet">@PayModel.Short(i.SettlementWallet)</span>
+                    <span class="strip-spacer"></span>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@Html.Raw(shield)</svg>
+                    <span>Liquidity screened</span>
+                </div>
+                <div class="checkout-divider"></div>
 
                 @switch (i.Status)
                 {
-                    case InvoiceStatus.Confirmed:
-                        <div class="alert alert-success">
-                            <div class="fw-semibold">Paid. Verified on the Solana blockchain.</div>
-                            <div class="small">Merchant received @(i.UsdcReceived?.ToString("0.00####")) USDC@(i.ConfirmedAt is null ? "" : $" on {i.ConfirmedAt:dd MMM yyyy HH:mm} UTC").</div>
-                            <a class="small" href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener">View transaction on Solscan</a>
+                    case InvoiceStatus.Expired:
+                        <div class="wallet-connect-prompt">
+                            <h2>This payment link has expired</h2>
+                            <p>Ask @i.MerchantName for a new link. Nothing was charged.</p>
                         </div>
                         break;
-                    case InvoiceStatus.Expired:
-                        <div class="alert alert-secondary">This payment link has expired. Ask the merchant for a new one.</div>
-                        break;
                     case InvoiceStatus.Submitted:
-                        <div class="alert alert-info" data-poll-invoice="@i.Id"><div class="fw-semibold">A payment was sent and is being verified on the Solana blockchain. Don't pay again.</div></div>
+                        <div class="settlement-progress" aria-live="polite" data-poll-invoice="@i.Id">
+                            <div class="progress-title"><span class="loader-dot"></span> Verifying payment</div>
+                            <div class="progress-step progress-active"><span>✓</span>Payment sent</div>
+                            <div class="progress-step progress-active"><span>3</span>Verifying USDC arrival on Solana</div>
+                            <p class="progress-note" data-role="poll-line">A payment was sent and is being verified. Don't pay again.</p>
+                        </div>
                         break;
                     default:
                         @if (i.Status == InvoiceStatus.Failed)
                         {
-                            <div class="alert alert-warning small">The last attempt didn't go through, and nothing was paid. @i.FailureReason You can try again below.</div>
+                            <div class="app-notice notice-warn">The last attempt didn't go through, and nothing was paid. @i.FailureReason You can try again below.</div>
                         }
-                        <p class="small text-muted">Link valid until @i.ExpiresAt.ToString("dd MMM yyyy HH:mm") UTC</p>
-                        <div id="pay-app" data-invoice="@i.Id">
-                            <noscript><div class="alert alert-warning">Turn on JavaScript to pay with your wallet.</div></noscript>
+                        <div id="pay-app" data-invoice="@i.Id" data-ngn="@total">
+                            <noscript><div class="app-notice notice-warn">Turn on JavaScript to pay with your wallet.</div></noscript>
                         </div>
+                        <div id="pay-quote"></div>
+                        <p class="link-validity">Link valid until @i.ExpiresAt.ToString("dd MMM yyyy, HH:mm") UTC</p>
                         break;
                 }
-                <p class="small text-muted mt-3 mb-0">
-                    Rate locked at ₦@i.RateNgnPerUsdc.ToString("N2") per USDC · Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a>
+
+                <p class="checkout-footnote">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@Html.Raw(shield)</svg>
+                    Your wallet approves every transaction. <span>Data by CoinGecko API</span>
                 </p>
-            </div>
+            </section>
         </div>
-    </div>
-</div>
+        <p class="checkout-legal">Yotill screens liquidity before routing. Rate locked at ₦@i.RateNgnPerUsdc.ToString("N2") per USDC. Quotes refresh every 30 seconds.</p>
+    </main>
+}
 
 @section Scripts {
-    @if (Model.Invoice.Status == InvoiceStatus.Submitted || Yotill.Services.PaymentService.IsPayable(Model.Invoice.Status))
+    @if (Model.Invoice.Status == InvoiceStatus.Submitted || PaymentService.IsPayable(Model.Invoice.Status))
     {
         <script src="~/js/pay-status.js" asp-append-version="true"></script>
     }
-    @if (Yotill.Services.PaymentService.IsPayable(Model.Invoice.Status))
+    @if (PaymentService.IsPayable(Model.Invoice.Status))
     {
+        <script src="~/js/icons.js" asp-append-version="true"></script>
         <script src="~/js/solana.bundle.js" asp-append-version="true"></script>
         <script src="~/js/pay-quote.js" asp-append-version="true"></script>
         <script src="~/js/pay.js" asp-append-version="true"></script>

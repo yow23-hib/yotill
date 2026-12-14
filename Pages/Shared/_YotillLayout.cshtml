@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+@{
+    // Which tab of the top switch is active: "create", "checkout" or "dashboard".
+    var mode = ViewData["Mode"] as string ?? "create";
+}
+<html lang="en" class="bg-background">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#F7F6F2" />
+    <meta name="color-scheme" content="light" />
+    <title>@ViewData["Title"] · Yotill</title>
+    <meta name="description" content="Price in Naira, get paid in USDC on Solana. Customers pay with tokens that pass liquidity screening." />
+    @if (ViewData["NoReferrer"] is true)
+    {
+        <meta name="referrer" content="no-referrer" />
+    }
+    <link rel="icon" href="~/yotill-favicon-v1.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="~/css/yotill.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/yotill-app.css" asp-append-version="true" />
+</head>
+<body class="PuoYQa_variable _7R8XQG_variable antialiased">
+    <header class="topbar">
+        <a class="wordmark" aria-label="Yotill home" href="/">
+            <img src="~/yotill-favicon-v1.svg" alt="" width="32" height="32" />
+            <span>yotill</span>
+        </a>
+        <nav class="mode-switch" aria-label="Product mode">
+            <a class="mode-link @(mode == "create" ? "mode-active" : "")" href="/merchant">
+                @if (mode == "create") { <span class="mode-highlight"></span> }
+                <span>Create invoice</span>
+            </a>
+            @if (mode == "checkout")
+            {
+                <span class="mode-link mode-active" aria-current="page"><span class="mode-highlight"></span><span>Checkout</span></span>
+            }
+            else if (mode == "dashboard")
+            {
+                <span class="mode-link mode-active" aria-current="page"><span class="mode-highlight"></span><span>Dashboard</span></span>
+            }
+        </nav>
+    </header>
+
+    @RenderBody()
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

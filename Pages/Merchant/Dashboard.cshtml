@@ -5,129 +5,185 @@
 @{
     ViewData["Title"] = $"{Model.Merchant.Name} dashboard";
     ViewData["NoReferrer"] = true;
+    ViewData["Mode"] = "dashboard";
+    Layout = "_YotillLayout";
+    var fresh = Model.NewInvoice is { } n && PaymentService.IsPayable(n.Status) ? n : null;
 }
-@if (Model.JustCreated)
-{
-    <div class="alert alert-warning" role="alert">
-        <strong>Bookmark this page now.</strong> This link is the only way back to your dashboard. Anyone with it can create invoices for you, but payments can only ever go to your wallet.
+<main class="page-shell">
+    <div class="page-heading">
+        <div>
+            <p class="eyebrow">MERCHANT DASHBOARD <span class="live-dot"></span></p>
+            <h1>@Model.Merchant.Name</h1>
+            <p class="subheading">USDC goes to <span class="mono" title="@Model.Merchant.SettlementWallet">@DashboardModel.Short(Model.Merchant.SettlementWallet)</span></p>
+        </div>
+        <span class="network-chip"><span class="solana-mark">◎</span> Solana network</span>
     </div>
-}
 
-<div class="d-flex flex-wrap justify-content-between align-items-baseline mb-3">
-    <h1 class="h3 mb-0">@Model.Merchant.Name</h1>
-    <span class="small text-muted">USDC goes to <code>@Model.Merchant.SettlementWallet</code></span>
-</div>
+    @if (Model.JustCreated)
+    {
+        <div class="app-notice notice-warn" role="alert">
+            <b>Bookmark this page now.</b> This link is the only way back to your dashboard. Anyone with it can create invoices for you, but payments can only ever go to your wallet.
+        </div>
+    }
+    @if (Model.FirstInvoiceFailed)
+    {
+        <div class="app-notice notice-bad" role="alert">
+            Your dashboard is ready, but the invoice couldn't be created just now (the Naira rate wasn't available). Create it again below.
+        </div>
+    }
+    @if (Model.UsdcAccountExists == false)
+    {
+        <div class="app-notice">
+            Your wallet doesn't have a USDC account yet. That's fine: the first customer payment creates it automatically
+            (a one-time Solana rent of about 0.002 SOL, paid by that customer and shown in their quote).
+        </div>
+    }
 
-@if (Model.UsdcAccountExists == false)
-{
-    <div class="alert alert-info small">
-        Your wallet doesn't have a USDC account yet. That's fine: the first customer payment creates it automatically
-        (a one-time Solana rent of about 0.002 SOL, paid by that customer and shown in their quote).
-    </div>
-}
-
-<div class="card mb-4">
-    <div class="card-body">
-        <h2 class="h5">New invoice</h2>
-        @if (Model.Error is not null)
-        {
-            <div class="alert alert-danger" role="alert">@Model.Error</div>
-        }
-        <form method="post" class="row g-2 align-items-end">
-            <div class="col-sm-3">
-                <label class="form-label" asp-for="Amount">Price (₦)</label>
-                <input class="form-control" asp-for="Amount" type="number" min="@InvoiceService.MinNgn" max="@InvoiceService.MaxNgn" step="0.01" required />
+    <div class="creator-layout">
+        <form method="post" class="surface invoice-form" id="new-invoice">
+            <div class="section-top">
+                <div>
+                    <span class="step-label">NEW INVOICE</span>
+                    <h2>What are you charging for?</h2>
+                </div>
             </div>
-            <div class="col-sm-5">
-                <label class="form-label" asp-for="Description">What is it for?</label>
-                <input class="form-control" asp-for="Description" maxlength="200" required placeholder="e.g. 2 bags of rice" />
+            <label class="field">
+                <span>Item or service</span>
+                <input asp-for="Description" maxlength="200" required placeholder="e.g. Brand Identity &amp; Social Kit" />
+            </label>
+            <div class="field">
+                <span>Invoice amount</span>
+                <div class="amount-control">
+                    <span class="currency-symbol">₦</span>
+                    <input asp-for="Amount" type="number" min="@InvoiceService.MinNgn" max="@InvoiceService.MaxNgn" step="0.01" required aria-label="Invoice amount in Naira" />
+                    <span class="currency-fixed">NGN</span>
+                </div>
+                <div class="presets" aria-label="Suggested amounts">
+                    @foreach (var p in new[] { 15000, 50000, 150000 })
+                    {
+                        <button type="button" class="preset" data-amount="@p">₦@p.ToString("N0")</button>
+                    }
+                </div>
             </div>
-            <div class="col-sm-2">
-                <label class="form-label" asp-for="ExpiryMinutes">Link valid for</label>
-                <select class="form-select" asp-for="ExpiryMinutes">
+            <label class="field">
+                <span>Link valid for</span>
+                <select asp-for="ExpiryMinutes" class="app-select">
                     <option value="30">30 minutes</option>
                     <option value="60">1 hour</option>
                     <option value="1440">24 hours</option>
                 </select>
-            </div>
-            <div class="col-sm-2">
-                <button class="btn btn-primary w-100" type="submit">Create</button>
-            </div>
+            </label>
+            @if (Model.Error is not null)
+            {
+                <p class="form-error" role="alert">@Model.Error</p>
+            }
+            <button class="primary-button full-width" type="submit">Generate payment link
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg>
+            </button>
+            <p class="form-footnote"><span class="lock-mark">↗</span> The USDC amount is locked from the live Naira rate. Data by CoinGecko API.</p>
         </form>
-        <p class="small text-muted mt-2 mb-0">The USDC amount is locked when you create the invoice, using the live Naira rate. Data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a>.</p>
+
+        <aside class="preview-column">
+            @if (fresh is not null)
+            {
+                <section class="surface generated-card">
+                    <div class="generated-head">
+                        <span class="success-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>
+                        <div>
+                            <h3>Invoice is ready</h3>
+                            <p>Share this link to request payment.</p>
+                        </div>
+                        <span class="status-pill">ACTIVE</span>
+                    </div>
+                    <div class="share-row">
+                        <input readonly value="@Model.PayLink(fresh)" aria-label="Shareable checkout link" />
+                        <button class="copy-button" type="button" data-copy="@Model.PayLink(fresh)">Copy</button>
+                    </div>
+                    <p class="generated-meta">₦@fresh.NgnAmount.ToString("N2") · @fresh.UsdcAmount.ToString("0.00####") USDC · valid until @fresh.ExpiresAt.ToString("dd MMM HH:mm") UTC</p>
+                    <a class="primary-button full-width link-button" href="@Model.PayLink(fresh)" target="_blank" rel="noopener">Preview customer checkout
+                        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></svg>
+                    </a>
+                </section>
+            }
+            <div class="stat-grid">
+                <div class="surface stat"><span class="muted-label">PAID INVOICES</span><b>@Model.PaidCount</b></div>
+                <div class="surface stat"><span class="muted-label">USDC RECEIVED</span><b>@Model.UsdcReceivedTotal.ToString("0.00####")</b></div>
+                <div class="surface stat"><span class="muted-label">NAIRA VALUE</span><b>₦@Model.NgnPaidTotal.ToString("N2")</b></div>
+                <div class="surface stat"><span class="muted-label">OPEN INVOICES</span><b>@Model.OpenCount</b></div>
+            </div>
+            <div class="preview-note">
+                <span class="note-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"></path><path d="m9 12 2 2 4-4"></path></svg></span>
+                <p>An invoice shows <b>Paid</b> only after Yotill has checked the transaction on Solana: it succeeded, and your USDC account received at least the amount due.</p>
+            </div>
+        </aside>
     </div>
-</div>
 
-<div class="row g-2 mb-3">
-    <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body py-2"><div class="small text-muted">Paid invoices</div><div class="fs-5 fw-semibold">@Model.PaidCount</div></div></div></div>
-    <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body py-2"><div class="small text-muted">USDC received</div><div class="fs-5 fw-semibold">@Model.UsdcReceivedTotal.ToString("0.00####")</div></div></div></div>
-    <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body py-2"><div class="small text-muted">Naira value (at invoice rate)</div><div class="fs-5 fw-semibold">₦@Model.NgnPaidTotal.ToString("N2")</div></div></div></div>
-    <div class="col-6 col-md-3"><div class="card h-100"><div class="card-body py-2"><div class="small text-muted">Open invoices</div><div class="fs-5 fw-semibold">@Model.OpenCount</div></div></div></div>
-</div>
-
-<div class="d-flex justify-content-between align-items-baseline">
-    <h2 class="h5">Invoices</h2>
-    <span id="live-note" class="small text-muted"></span>
-</div>
-@if (Model.Invoices.Count == 0)
-{
-    <p class="text-muted">No invoices yet.</p>
-}
-else
-{
-    <div class="table-responsive">
-        <table class="table align-middle">
-            <thead><tr><th>Created</th><th>For</th><th class="text-end">Naira</th><th class="text-end">USDC due</th><th>Status</th><th>Payment</th></tr></thead>
-            <tbody>
+    <section class="surface invoice-table">
+        <div class="table-head">
+            <div>
+                <span class="step-label">INVOICES</span>
+                <h2>Payments</h2>
+            </div>
+            <span id="live-note" class="muted-small"></span>
+        </div>
+        @if (Model.Invoices.Count == 0)
+        {
+            <p class="empty-note">No invoices yet.</p>
+        }
+        else
+        {
             @foreach (var i in Model.Invoices)
             {
                 var (label, css) = DashboardModel.StatusView(i.Status);
-                <tr class="@(i.Id == Model.NewInvoiceId ? "table-info" : "")">
-                    <td class="small text-nowrap">@i.CreatedAt.ToString("dd MMM HH:mm") UTC</td>
-                    <td>@i.Description</td>
-                    <td class="text-end text-nowrap">₦@i.NgnAmount.ToString("N2")</td>
-                    <td class="text-end">@i.UsdcAmount.ToString("0.00####")</td>
-                    <td><span class="badge @css" data-status-for="@i.Id">@label</span></td>
-                    <td class="small">
+                <div class="inv-row @(i.Id == Model.NewInvoiceId ? "inv-new" : "")">
+                    <div class="inv-main">
+                        <b>@i.Description</b>
+                        <small>@i.CreatedAt.ToString("dd MMM HH:mm") UTC</small>
+                    </div>
+                    <div class="inv-amount">
+                        <b>₦@i.NgnAmount.ToString("N2")</b>
+                        <small>@i.UsdcAmount.ToString("0.00####") USDC</small>
+                    </div>
+                    <div class="inv-status"><span class="inv-pill @css" data-status-for="@i.Id">@label</span></div>
+                    <div class="inv-detail">
                         @if (i.Status == InvoiceStatus.Confirmed)
                         {
-                            <div><strong>@(i.UsdcReceived?.ToString("0.00####")) USDC</strong> received</div>
-                            <div class="text-muted">Customer paid @(i.PaidTokenAmount?.ToString("0.#########")) @(i.PaidTokenSymbol ?? DashboardModel.Short(i.PaidTokenMint)) from <span class="font-monospace" title="@i.PayerWallet">@DashboardModel.Short(i.PayerWallet)</span></div>
-                            <div class="text-muted">Verified @(i.ConfirmedAt?.ToString("dd MMM HH:mm")) UTC ·
-                                <a href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener" title="@i.TxSignature">Solscan @DashboardModel.Short(i.TxSignature)</a></div>
+                            <div><b>@(i.UsdcReceived?.ToString("0.00####")) USDC</b> received</div>
+                            <small>Paid @(i.PaidTokenAmount?.ToString("0.#########")) @(i.PaidTokenSymbol ?? DashboardModel.Short(i.PaidTokenMint)) from <span class="mono" title="@i.PayerWallet">@DashboardModel.Short(i.PayerWallet)</span></small>
+                            <small>Verified @(i.ConfirmedAt?.ToString("dd MMM HH:mm")) UTC ·
+                                <a class="receipt-link" href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener" title="@i.TxSignature">Solscan @DashboardModel.Short(i.TxSignature)</a></small>
                         }
                         else if (i.Status == InvoiceStatus.Submitted)
                         {
                             <div>@(i.PaidTokenAmount?.ToString("0.#########")) @(i.PaidTokenSymbol ?? DashboardModel.Short(i.PaidTokenMint)) sent. Waiting for on-chain confirmation.</div>
                             @if (i.TxSignature is not null)
                             {
-                                <a href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener">Solscan @DashboardModel.Short(i.TxSignature)</a>
+                                <small><a class="receipt-link" href="https://solscan.io/tx/@i.TxSignature" target="_blank" rel="noopener">Solscan @DashboardModel.Short(i.TxSignature)</a></small>
                             }
                         }
                         else if (PaymentService.IsPayable(i.Status))
                         {
                             @if (i.Status == InvoiceStatus.Failed && i.FailureReason is not null)
                             {
-                                <div class="text-danger mb-1">@i.FailureReason</div>
+                                <small class="text-bad">@i.FailureReason</small>
                             }
-                            <div class="input-group input-group-sm">
-                                <input class="form-control font-monospace" readonly value="@Model.PayLink(i)" aria-label="Pay link" />
-                                <button class="btn btn-outline-secondary" type="button" data-copy="@Model.PayLink(i)">Copy</button>
+                            <div class="share-row compact">
+                                <input readonly value="@Model.PayLink(i)" aria-label="Pay link" />
+                                <button class="copy-button" type="button" data-copy="@Model.PayLink(i)">Copy</button>
                             </div>
-                            <div class="text-muted mt-1">Valid until @i.ExpiresAt.ToString("dd MMM HH:mm") UTC</div>
+                            <small>Valid until @i.ExpiresAt.ToString("dd MMM HH:mm") UTC</small>
                         }
                         else
                         {
-                            <span class="text-muted">Link expired @i.ExpiresAt.ToString("dd MMM HH:mm") UTC</span>
+                            <small>Link expired @i.ExpiresAt.ToString("dd MMM HH:mm") UTC</small>
                         }
-                    </td>
-                </tr>
+                    </div>
+                </div>
             }
-            </tbody>
-        </table>
-    </div>
-    <p class="small text-muted">An invoice shows <strong>Paid</strong> only after Yotill has checked the transaction on Solana: it succeeded, and your USDC account received at least the amount due.</p>
-}
+        }
+    </section>
+    <p class="bottom-note">A safer way to move value across tokens. <span>Built for Solana.</span></p>
+</main>
 
 @section Scripts {
 <script>
@@ -137,13 +193,23 @@ document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click'
     setTimeout(() => b.textContent = 'Copy', 1500);
 }));
 
+// Amount presets on the new-invoice form.
+(() => {
+    const amount = document.querySelector('#new-invoice input[name="Amount"]');
+    const presets = [...document.querySelectorAll('#new-invoice .preset')];
+    const sync = () => presets.forEach(p => p.classList.toggle('active', Number(p.dataset.amount) === Number(amount.value)));
+    presets.forEach(p => p.addEventListener('click', () => { amount.value = p.dataset.amount; sync(); }));
+    amount.addEventListener('input', sync);
+    sync();
+})();
+
 // Keep "Customer paying" / "Verifying" rows current. Reload only if the new-invoice form is untouched.
 (() => {
     const live = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Live.Select(i => new { id = i.Id, status = i.Status.ToString() })));
     if (live.length === 0) return;
     const note = document.getElementById('live-note');
     note.textContent = 'Updating automatically…';
-    const formTouched = () => [...document.querySelectorAll('form input')].some(i => i.value && i.type !== 'hidden');
+    const formTouched = () => [...document.querySelectorAll('#new-invoice input')].some(i => i.value && i.type !== 'hidden');
     const tick = async () => {
         for (const inv of live) {
             try {

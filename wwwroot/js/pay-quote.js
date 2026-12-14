@@ -1,16 +1,18 @@
-// Yotill checkout, step 3: quote + eligibility for the selected token.
+// Yotill checkout, step 3+4: liquidity gate + quote for the selected token, then prepare -> sign in Phantom -> submit.
 // Listens for 'yotill:token-selected' from pay.js. Quotes expire; an expired quote is never used, a fresh one is fetched.
 (() => {
     'use strict';
     const root = document.getElementById('pay-app');
-    if (!root) return;
+    const box = document.getElementById('pay-quote');
+    if (!root || !box) return;
 
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const fmt = (n, d) => Number(n).toLocaleString('en-NG', { maximumFractionDigits: d });
+    const fmt = (n, d) => Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
+    const usd = n => n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : `$${fmt(n, 2)}`;
     const sol = lamports => `${fmt(lamports / 1e9, 6)} SOL`;
-
-    const box = el('div', 'mt-3 d-none');
-    root.append(box);
+    const icons = window.YotillIcons;
+    const stage = s => window.YotillStage?.(s);
+    const ngnTotal = root.dataset.ngn;   // e.g. "₦50,000.00", server formatted
 
     let current = null;      // { invoiceId, publicKey, token }
     let quote = null;
@@ -21,7 +23,7 @@
         current = e.detail.token && e.detail.publicKey ? e.detail : null;
         quote = null;
         clearInterval(timer);
-        if (!current) { box.classList.add('d-none'); box.replaceChildren(); return; }
+        if (!current) { box.replaceChildren(); stage('default'); return; }
         load();
     });
 
@@ -30,11 +32,43 @@
         if (!document.hidden && current && quote && Date.now() >= Date.parse(quote.expiresAt)) load();
     });
 
+    function gate(kind, title, sub, extra) {
+        const panel = el('section', `gate-panel gate-${kind}`);
+        const head = el('div', 'gate-header');
+        const icon = el('div', 'gate-state-icon');
+        icon.innerHTML = kind === 'passed' ? icons.check : kind === 'checking' ? icons.clock : icons.x;   // static icons
+        const text = el('div');
+        text.append(el('b', null, title), el('small', null, sub));
+        head.append(icon, text);
+        if (extra) head.append(extra);
+        panel.append(head);
+        return panel;
+    }
+
+    function metrics(pairs) {
+        const row = el('div', 'metrics-row');
+        for (const [label, value] of pairs) {
+            const d = el('div');
+            d.append(el('span', null, label), el('b', null, value));
+            row.append(d);
+        }
+        return row;
+    }
+
+    function credit(text) {
+        const c = el('div', 'data-credit', 'Data by ');
+        c.append(el('b', null, 'CoinGecko API'));
+        if (text) c.append(document.createTextNode(text));
+        return c;
+    }
+
     async function load() {
         const my = ++seq;
         clearInterval(timer);
-        box.classList.remove('d-none');
-        box.replaceChildren(el('div', 'small text-muted', `Getting a quote for ${current.token.symbol}…`));
+        stage('default');
+        const checking = gate('checking', 'Checking liquidity…', `Confirming market depth for ${current.token.symbol} before creating a quote.`);
+        checking.append(el('div', 'gate-message gate-check-message', 'Checking live liquidity and price impact…'), credit());
+        box.replaceChildren(checking);
         try {
             const url = `/api/invoices/${current.invoiceId}/quote?token=${encodeURIComponent(current.token.mint)}&payer=${encodeURIComponent(current.publicKey)}`;
             const res = await fetch(url);
@@ -43,120 +77,175 @@
             if (!res.ok) throw new Error(body.detail || 'Could not get a quote.');
             quote = body.quote;
             render();
-            startCountdown();
+            if (quote.eligible) startCountdown();
         } catch (err) {
             if (my !== seq) return;
             quote = null;
-            const retry = el('button', 'btn btn-sm btn-outline-secondary ms-2', 'Try again');
+            stage('rejected');
+            const panel = gate('rejected', 'Couldn\'t get a quote', err.message);
+            const retry = el('button', 'outline-button', 'Try again');
             retry.type = 'button';
             retry.addEventListener('click', load);
-            const a = el('div', 'alert alert-danger d-flex align-items-center justify-content-between', err.message);
-            a.append(retry);
-            box.replaceChildren(a);
+            const msg = el('div', 'gate-message');
+            msg.append(retry);
+            panel.append(msg);
+            box.replaceChildren(panel);
         }
     }
 
-    function row(label, value, cls) {
-        const r = el('div', `d-flex justify-content-between small ${cls || ''}`);
-        r.append(el('span', 'text-muted', label), el('span', 'text-end', value));
-        return r;
+    function liquidityMetrics(q) {
+        const l = q.liquidity;
+        if (q.kind === 'direct_usdc') return metrics([['PRICE', '$1.00'], ['ROUTE', 'Direct'], ['SWAP', 'None'], ['PRICE IMPACT', '0.00%']]);
+        const impact = q.priceImpactPercent ?? l?.estimatedPriceImpactPercent;
+        return metrics([
+            ['PRICE', q.coinGeckoPriceUsd != null ? `$${fmt(q.coinGeckoPriceUsd, q.coinGeckoPriceUsd < 0.01 ? 8 : 4)}` : '—'],
+            ['POOL LIQUIDITY', l?.deepestPool ? usd(l.deepestPool.effectiveReserveUsd) : '—'],
+            ['24H VOLUME', l ? usd(l.totalVolume24hUsd) : '—'],
+            ['PRICE IMPACT', impact != null ? `${fmt(impact, 2)}%` : '—'],
+        ]);
     }
 
     function render() {
         const q = quote;
-        const card = el('div', `card ${q.eligible ? 'border-success' : 'border-danger'}`);
-        const body = el('div', 'card-body');
-        card.append(body);
+        root.dispatchEvent(new CustomEvent('yotill:quote-result', { detail: { mint: q.inputMint, eligible: q.eligible } }));
 
         if (!q.eligible) {
-            body.append(el('div', 'fw-semibold text-danger mb-1', `Can't pay with ${q.symbol}`), el('div', null, q.reason));
-            if (q.liquidity?.deepestPool) body.append(el('div', 'small text-muted mt-2',
-                `Deepest pool ${q.liquidity.deepestPool.name}: $${fmt(q.liquidity.deepestPool.reserveUsd, 0)} liquidity.`));
-            body.append(el('div', 'small text-muted mt-2', 'Data by CoinGecko API'));
-            box.replaceChildren(card);
+            stage('rejected');
+            const panel = gate('rejected', 'Token rejected', 'This token doesn\'t meet Yotill\'s safety threshold for this invoice.');
+            panel.append(liquidityMetrics(q));
+            const msg = el('div', 'gate-message', q.reason || 'Pick another token.');
+            const deep = q.liquidity?.deepestPool?.pool;
+            if (deep) msg.append(el('small', 'gate-sub', `Deepest pool ${deep.name}: ${usd(deep.reserveUsd)} reported liquidity.`));
+            panel.append(msg, credit());
+            box.replaceChildren(panel);
             return;
         }
 
-        body.append(el('div', 'text-muted small', 'You pay'));
-        body.append(el('div', 'fs-4 fw-semibold mb-2', `${fmt(q.inAmount, q.decimals)} ${q.symbol}`));
-        body.append(row('Merchant receives at least', `${fmt(q.minUsdc, 6)} USDC`));
-        body.append(row('Invoice amount', `${fmt(q.requiredUsdc, 6)} USDC`));
+        stage('verified');
+        const timerEl = el('div', 'quote-timer');
+        const timerText = el('span');
+        timerText.dataset.role = 'expiry';
+        timerEl.innerHTML = icons.clockSmall;   // static icon
+        timerEl.append(timerText);
+
+        const panel = gate('passed', 'Eligible · Liquidity verified',
+            q.kind === 'swap' ? `${q.symbol} can be routed safely to USDC for this invoice.` : 'Paying in USDC: no swap needed.', timerEl);
+        panel.append(liquidityMetrics(q));
+
+        const qrow = el('div', 'quote-row');
+        const left = el('div');
+        const pay = el('b', 'mono', `${fmt(q.inAmount, q.decimals)} `);
+        pay.append(el('small', null, q.symbol));
+        left.append(el('span', null, 'YOU\'LL PAY'), pay);
+        const right = el('div', 'quote-right');
+        right.append(el('span', null, 'MERCHANT RECEIVES'), el('b', null, `≥ ${fmt(q.minUsdc, 6)} USDC`));
+        qrow.append(left, right);
+        panel.append(qrow);
+
+        // Full breakdown, folded away like the design's compact quote.
+        const details = el('details', 'quote-details');
+        details.append(el('summary', null, 'Fees and route details'));
+        const row = (label, value) => { const r = el('div', 'detail-row'); r.append(el('span', null, label), el('b', null, value)); details.append(r); };
+        row('Invoice amount', `${fmt(q.requiredUsdc, 6)} USDC`);
         if (q.kind === 'swap') {
-            body.append(row('Expected to receive', `${fmt(q.expectedUsdc, 6)} USDC`));
-            body.append(row('Price impact', `${fmt(q.priceImpactPercent, 3)}%`));
-            body.append(row('CoinGecko price', `$${fmt(q.coinGeckoPriceUsd, 8)} per ${q.symbol}`));
-            body.append(row('Jupiter vs CoinGecko', `${q.priceDeviationPercent > 0 ? '' : '+'}${fmt(-q.priceDeviationPercent, 2)}%`));
+            row('Expected to receive', `${fmt(q.expectedUsdc, 6)} USDC`);
+            row('Jupiter vs CoinGecko', `${q.priceDeviationPercent > 0 ? '' : '+'}${fmt(-q.priceDeviationPercent, 2)}%`);
+            if (q.router) row('Route', q.router);
         }
         const f = q.fees;
         if (f) {
-            if (f.jupiterFeeBps) body.append(row('Jupiter fee (included above)', `${fmt(f.jupiterFeeBps / 100, 2)}%`));
-            body.append(row('Network fee', f.networkFeeLamports ? `${sol(f.networkFeeLamports)} (${f.networkFeePaidBy})` : 'shown by your wallet'));
-            if (f.rentLamports) body.append(row('Account rent', `${sol(f.rentLamports)} (${f.rentPaidBy || 'you'})`));
-            body.append(row('Yotill fee', 'none'));
-            body.append(el('div', 'small text-muted mt-2', f.note));
+            if (f.jupiterFeeBps) row('Jupiter fee (included above)', `${fmt(f.jupiterFeeBps / 100, 2)}%`);
+            row('Network fee', f.networkFeeLamports ? `${sol(f.networkFeeLamports)} (${f.networkFeePaidBy})` : 'shown by your wallet');
+            if (f.rentLamports) row('Account rent', `${sol(f.rentLamports)} (${f.rentPaidBy || 'you'})`);
+            row('Yotill fee', 'none');
+            details.append(el('p', 'detail-note', f.note));
         }
-        if (q.warning) body.append(el('div', 'alert alert-warning py-1 px-2 small mt-2 mb-0', q.warning));
+        panel.append(details);
+        if (q.warning) panel.append(el('div', 'app-notice notice-warn small', q.warning));
+        panel.append(credit(' · Route by Jupiter'));
 
-        const expiry = el('div', 'small text-muted mt-2');
-        expiry.dataset.role = 'expiry';
-        body.append(expiry);
-
-        const pay = el('button', 'btn btn-success w-100 mt-3', `Pay ${fmt(q.inAmount, q.decimals)} ${q.symbol}`);
-        pay.type = 'button';
-        pay.dataset.role = 'pay';
-        pay.addEventListener('click', () => payNow(pay));
-        const status = el('div', 'small mt-2');
+        const status = el('p', 'form-error');
         status.dataset.role = 'pay-status';
-        body.append(pay, status);
-        body.append(el('div', 'small text-muted mt-2', 'You approve the exact transaction in Phantom. Yotill never signs for you. Data by CoinGecko API · Route by Jupiter'));
-        box.replaceChildren(card);
+        status.hidden = true;
 
+        const payBtn = el('button', 'primary-button pay-button', `Pay ${ngnTotal} with ${q.symbol} `);
+        payBtn.type = 'button';
+        payBtn.dataset.role = 'pay';
+        payBtn.insertAdjacentHTML('beforeend', icons.arrow);   // static icon
+        payBtn.addEventListener('click', () => payNow(payBtn));
+
+        box.replaceChildren(panel, status, payBtn);
         root.dispatchEvent(new CustomEvent('yotill:quote-ready', { detail: { ...current, quote: q } }));
     }
 
-    // ---- Step 4: prepare -> sign in Phantom -> submit ----
+    // ---- prepare -> sign in Phantom -> submit ----
     let paying = false;
+
+    function progress(step, kind) {
+        const steps = ['Approve the payment in Phantom', kind === 'swap' ? 'Routing swap to USDC via Jupiter' : 'Sending USDC on Solana', 'Verifying USDC arrival on Solana'];
+        const wrap = el('div', 'settlement-progress');
+        wrap.setAttribute('aria-live', 'polite');
+        const title = el('div', 'progress-title');
+        title.append(el('span', 'loader-dot'), document.createTextNode(step >= 3 ? ' Verifying payment' : ' Processing payment'));
+        wrap.append(title);
+        steps.forEach((label, i) => {
+            const s = el('div', `progress-step ${step >= i + 1 ? 'progress-active' : ''}`);
+            const n = el('span');
+            if (step > i + 1) n.innerHTML = icons.checkSmall; else n.textContent = String(i + 1);   // static icon
+            s.append(n, document.createTextNode(label));
+            wrap.append(s);
+        });
+        return wrap;
+    }
 
     async function payNow(button) {
         if (paying || !quote?.eligible) return;
         const provider = window.phantom?.solana;
         const status = box.querySelector('[data-role=pay-status]');
-        const say = (text, cls = 'text-muted') => { status.className = `small mt-2 ${cls}`; status.textContent = text; };
-        if (!provider?.isPhantom || !window.YotillSolana) { say('Phantom is not available on this page.', 'text-danger'); return; }
+        const fail = text => { status.textContent = text; status.hidden = false; };
+        if (!provider?.isPhantom || !window.YotillSolana) { fail('Phantom is not available on this page.'); return; }
 
         paying = true;
         clearInterval(timer);                // a quote in flight must not refresh underneath the user
         button.disabled = true;
+        status.hidden = true;
         const shown = quote;
+        const steps = el('div');
+        button.after(steps);
+        const show = n => steps.replaceChildren(progress(n, shown.kind));
         try {
-            say('Preparing your transaction…');
+            stage('swapping');
+            show(1);
             const prep = await postJson(`/api/invoices/${current.invoiceId}/prepare`, { token: current.token.mint, payer: current.publicKey });
 
             // The final quote may move slightly. If the customer would pay noticeably more, show it again instead of signing.
             if (Number(prep.quote.inAmount) > Number(shown.inAmount) * 1.01) {
                 quote = prep.quote; render(); startCountdown();
-                box.querySelector('[data-role=pay-status]').textContent = 'The price moved. Check the new amount and tap Pay again.';
+                const s = box.querySelector('[data-role=pay-status]');
+                s.textContent = 'The price moved. Check the new amount and tap Pay again.';
+                s.hidden = false;
                 return;
             }
 
-            say('Approve the payment in Phantom…');
             const tx = window.YotillSolana.fromBase64(prep.transaction);
             let signed;
             try {
                 signed = await provider.signTransaction(tx);
             } catch (err) {
-                if (err?.code === 4001) { say('You cancelled in Phantom. Nothing was sent.', 'text-warning'); return; }
+                if (err?.code === 4001) { fail('You cancelled in Phantom. Nothing was sent.'); steps.remove(); stage('verified'); return; }
                 throw new Error('Phantom could not sign the transaction.');
             }
 
-            say('Sending…');
+            show(2);
             const result = await postJson(`/api/invoices/${current.invoiceId}/submit`, {
                 attemptId: prep.attemptId,
                 signedTransaction: window.YotillSolana.toBase64(signed),
             });
-            showSubmitted(result);
+            showSubmitted(result, show);
         } catch (err) {
-            say(err.message || 'Something went wrong. Nothing was sent.', 'text-danger');
+            steps.remove();
+            stage('rejected');
+            fail(err.message || 'Something went wrong. Nothing was sent.');
         } finally {
             paying = false;
             if (button.isConnected && !box.querySelector('[data-role=submitted]')) {
@@ -167,27 +256,36 @@
         }
     }
 
-    function showSubmitted(r) {
+    function showSubmitted(r, show) {
         clearInterval(timer);
-        const card = el('div', `alert ${r.status === 'failed' ? 'alert-danger' : 'alert-info'}`);
-        card.dataset.role = 'submitted';
-        card.append(el('div', 'fw-semibold', r.message));
-        if (r.signature) {
-            const a = el('a', 'small d-block mt-1', 'View transaction on Solscan');
-            a.href = `https://solscan.io/tx/${encodeURIComponent(r.signature)}`;
-            a.target = '_blank'; a.rel = 'noopener';
-            card.append(a);
-        }
-        box.replaceChildren(card);
         root.dispatchEvent(new CustomEvent('yotill:submitted', { detail: { invoiceId: current.invoiceId, result: r } }));
-        const addRetry = target => {
-            const again = el('button', 'btn btn-outline-secondary btn-sm mt-2', 'Try again');
+        const wrap = el('div');
+        wrap.dataset.role = 'submitted';
+        const line = el('p', 'progress-note', r.message);
+        if (r.status === 'failed') {
+            stage('rejected');
+            const err = el('p', 'form-error', r.message);
+            const again = el('button', 'outline-button', 'Try again');
             again.type = 'button';
             again.addEventListener('click', load);
-            target.append(again);
-        };
-        if (r.status === 'failed') addRetry(card);
-        else if (window.YotillPollStatus) window.YotillPollStatus(current.invoiceId, card, addRetry);
+            wrap.append(err, again);
+            box.replaceChildren(wrap);
+            return;
+        }
+        const kind = quote?.kind;
+        wrap.append(progress(3, kind), line);
+        box.replaceChildren(wrap);
+        window.YotillPollStatus?.(current.invoiceId, {
+            onUpdate: text => { line.textContent = text; },
+            onFailed: detail => {
+                stage('rejected');
+                const err = el('p', 'form-error', `The payment did not go through. Nothing was paid. ${detail || ''}`);
+                const again = el('button', 'outline-button', 'Try again');
+                again.type = 'button';
+                again.addEventListener('click', load);
+                wrap.replaceChildren(err, again);
+            },
+        });
     }
 
     async function postJson(url, data) {
@@ -199,10 +297,11 @@
     }
 
     function startCountdown() {
+        clearInterval(timer);
         const tick = () => {
             const left = Math.max(0, Math.round((Date.parse(quote.expiresAt) - Date.now()) / 1000));
             const exp = box.querySelector('[data-role=expiry]');
-            if (exp) exp.textContent = left > 0 ? `Quote valid for ${left}s` : 'Quote expired. Getting a fresh one…';
+            if (exp) exp.textContent = left > 0 ? `${left}s` : 'refreshing';
             if (left <= 0) {
                 clearInterval(timer);
                 const pay = box.querySelector('[data-role=pay]');

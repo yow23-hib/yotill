@@ -1,0 +1,103 @@
+/* Yotill: additions to the design system (yotill.css) for parts the design mockup doesn't cover.
+   Uses the design's variables only, so it stays in the same visual language. */
+
+.currency-fixed { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; padding: 0 13px; }
+.amount-control input[type=number] { -moz-appearance: textfield; }
+.amount-control input::-webkit-outer-spin-button,
+.amount-control input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+.app-select {
+    border: 1px solid var(--line); background: #fff; border-radius: 7px; height: 45px; padding: 0 11px;
+    color: var(--ink); font: inherit; font-weight: 450; outline: none;
+}
+.app-select:focus { border-color: #83b89a; box-shadow: 0 0 0 3px #0b7a4b12; }
+
+/* Notices */
+.app-notice {
+    border: 1px solid #cfe1ea; background: var(--green-soft); color: #1d4f5f; border-radius: 8px;
+    padding: 11px 13px; margin: 0 0 18px; font-size: 12px; line-height: 1.55;
+}
+.app-notice b { font-weight: 750; }
+.app-notice.notice-warn { background: var(--amber-soft); border-color: #f5dd9a; color: var(--amber); }
+.app-notice.notice-bad { background: var(--red-soft); border-color: #f1c6c6; color: var(--red); }
+.app-notice.small { font-size: 10px; margin: 12px 0 0; padding: 8px 10px; }
+.text-bad { color: var(--red); }
+.muted-small { color: var(--muted); font-size: 11px; }
+.empty-note { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+
+/* Dashboard */
+.generated-meta { color: var(--slate); font-size: 10px; margin: 12px 0 14px; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stat { padding: 13px 14px; display: flex; flex-direction: column; gap: 6px; }
+.stat b { font-family: DM Sans, sans-serif; font-size: 18px; font-weight: 600; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+
+.invoice-table { margin-top: 34px; padding: 22px 24px 10px; }
+.table-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; }
+.table-head h2 { font-family: var(--font-jakarta), sans-serif; font-size: 17px; font-weight: 650; letter-spacing: -.45px; margin: 0; }
+.inv-row {
+    display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) auto minmax(0, 1.6fr);
+    gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); font-size: 12px;
+}
+.inv-row.inv-new { background: linear-gradient(90deg, var(--green-soft), transparent 70%); margin: 0 -24px; padding: 14px 24px; }
+.inv-main, .inv-amount, .inv-detail { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.inv-main b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-amount b { font-family: DM Sans, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+.inv-row small { color: var(--muted); font-size: 10px; }
+.inv-detail { color: var(--slate); font-size: 11px; }
+.inv-pill {
+    display: inline-block; white-space: nowrap; border-radius: 4px; padding: 5px 7px;
+    font-size: 9px; font-weight: 750; letter-spacing: .05em; text-transform: uppercase; border: 1px solid;
+}
+.pill-open { color: var(--slate); background: #fff; border-color: var(--line); }
+.pill-busy { color: var(--amber); background: var(--amber-soft); border-color: #f5dd9a; }
+.pill-paid { color: #0b6b3a; background: #f0f8f2; border-color: #d8ebdd; }
+.pill-failed { color: var(--red); background: var(--red-soft); border-color: #f1c6c6; }
+.pill-expired { color: var(--muted); background: #f4f3ef; border-color: var(--line); }
+.share-row.compact input { height: 32px; }
+.share-row.compact .copy-button { min-height: 32px; }
+.copy-button { min-height: 37px; }
+
+@media (max-width: 760px) {
+    .inv-row { grid-template-columns: 1fr auto; }
+    .inv-row .inv-detail { grid-column: 1 / -1; }
+    .invoice-table { padding: 18px 16px 8px; }
+    .inv-row.inv-new { margin: 0 -16px; padding: 14px 16px; }
+}
+
+/* Checkout */
+.usdc-equiv { display: block; color: var(--muted); font-size: 10px; margin-top: 3px; }
+.token-generic { background: var(--green); }
+.token-symbol { overflow: hidden; }
+.token-symbol img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.token-option:disabled { cursor: not-allowed; opacity: .55; }
+.gate-sub { display: block; color: var(--muted); margin-top: 5px; }
+.quote-details { margin-top: 10px; font-size: 10px; color: var(--slate); }
+.quote-details summary { cursor: pointer; color: var(--green); font-weight: 650; padding: 4px 0; }
+.detail-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.detail-row b { font-weight: 600; color: var(--ink); text-align: right; }
+.detail-note { color: var(--muted); margin: 8px 0 0; line-height: 1.5; }
+.pay-button { width: 100%; margin-top: 14px; }
+.progress-note { color: var(--slate); font-size: 10px; margin: 10px 0 0; line-height: 1.5; }
+.progress-step > span {
+    width: 18px; height: 18px; border-radius: 50%; border: 1px solid currentColor;
+    display: inline-grid; place-items: center; font-size: 9px; flex: none;
+}
+.link-validity { color: var(--muted); font-size: 10px; margin: 14px 0 0; text-align: center; }
+.wallet-connect-prompt[hidden], [hidden] { display: none !important; }
+.stage-swapping { animation: yotill-pan 3s linear infinite; }
+@keyframes yotill-pan { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+
+/* Receipt check-mark draw-in */
+.receipt-success .draw { stroke-dasharray: 160; stroke-dashoffset: 160; animation: yotill-draw .6s ease-out forwards; }
+.receipt-success .draw-late { animation-delay: .35s; }
+@keyframes yotill-draw { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .stage-swapping, .receipt-success .draw { animation: none; stroke-dashoffset: 0; }
+}
+
+@media print {
+    .topbar, .receipt-actions { display: none !important; }
+}
+
+/* Long wallets: keep the quote close to the list. */
+.token-list { max-height: 342px; overflow-y: auto; }

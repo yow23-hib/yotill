@@ -11,6 +11,8 @@ public sealed class DashboardModel(InvoiceService invoices, PaymentQuoteService 
     public List<Invoice> Invoices { get; private set; } = [];
     public bool JustCreated { get; private set; }
     public Guid? NewInvoiceId { get; private set; }
+    public bool FirstInvoiceFailed { get; private set; }
+    public Invoice? NewInvoice => NewInvoiceId is { } id ? Invoices.FirstOrDefault(i => i.Id == id) : null;
     public string? Error { get; private set; }
 
     /// <summary>Whether the merchant's USDC account exists on-chain (null = couldn't check right now).</summary>
@@ -20,11 +22,12 @@ public sealed class DashboardModel(InvoiceService invoices, PaymentQuoteService 
     [BindProperty] public string? Description { get; set; }
     [BindProperty] public int ExpiryMinutes { get; set; } = 60;
 
-    public async Task<IActionResult> OnGetAsync(string token, bool created, Guid? invoice, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(string token, string? created, Guid? invoice, string? firstInvoiceFailed, CancellationToken ct)
     {
         if (!await LoadAsync(token, ct)) return NotFound();
-        JustCreated = created;
+        JustCreated = IsSet(created);
         NewInvoiceId = invoice;
+        FirstInvoiceFailed = IsSet(firstInvoiceFailed);
         return Page();
     }
 
@@ -71,14 +74,17 @@ public sealed class DashboardModel(InvoiceService invoices, PaymentQuoteService 
 
     public static (string Label, string Css) StatusView(InvoiceStatus s) => s switch
     {
-        InvoiceStatus.Created => ("Awaiting payment", "text-bg-light border"),
-        InvoiceStatus.AwaitingSignature => ("Customer paying", "text-bg-warning"),
-        InvoiceStatus.Submitted => ("Verifying on-chain", "text-bg-info"),
-        InvoiceStatus.Confirmed => ("Paid", "text-bg-success"),
-        InvoiceStatus.Failed => ("Attempt failed, still open", "text-bg-danger"),
-        InvoiceStatus.Expired => ("Expired", "text-bg-secondary"),
-        _ => (s.ToString(), "text-bg-light"),
+        InvoiceStatus.Created => ("Awaiting payment", "pill-open"),
+        InvoiceStatus.AwaitingSignature => ("Customer paying", "pill-busy"),
+        InvoiceStatus.Submitted => ("Verifying on-chain", "pill-busy"),
+        InvoiceStatus.Confirmed => ("Paid", "pill-paid"),
+        InvoiceStatus.Failed => ("Attempt failed, still open", "pill-failed"),
+        InvoiceStatus.Expired => ("Expired", "pill-expired"),
+        _ => (s.ToString(), "pill-open"),
     };
+
+    // Query flags arrive as "1"; a bool parameter would only accept "true".
+    private static bool IsSet(string? v) => v is "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase);
 
     public static string Short(string? a) => a is null || a.Length < 12 ? a ?? "" : $"{a[..4]}…{a[^4..]}";
 

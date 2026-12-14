@@ -15,4 +15,9 @@ public sealed class PayModel(InvoiceService invoices) : PageModel
         Invoice = inv;
         return Page();
     }
+
+    /// <summary>Short display reference for the invoice (the real id is the GUID in the link).</summary>
+    public string Ref => $"YT-{Invoice.Id.ToString("N")[..6].ToUpperInvariant()}";
+
+    public static string Short(string? a) => a is null || a.Length < 12 ? a ?? "" : $"{a[..4]}…{a[^4..]}";
 }
