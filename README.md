@@ -6,7 +6,7 @@ Yotill is a checkout link for Nigerian merchants. The merchant sets a price in N
 
 Built for the Long Tail hackathon (Consumer Apps track).
 
-- Live app: _LIVE_URL_
+- Live app: https://yotill-001-site1.ctempurl.com
 - Demo video: _VIDEO_URL_
 
 ## How it works
